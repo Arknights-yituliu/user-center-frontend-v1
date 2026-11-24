@@ -7,6 +7,7 @@ import { saveAkOperators } from './user-center/ak-account-api'
 import { getPlayerDetails, getWarehouseInfo } from '../utils/skland'
 import {
   targetKey,
+  type AkImportDestination,
   type AkTarget,
   type ImportOutcome,
   type SklandImportError,
@@ -76,6 +77,15 @@ export function parseAkTargets(payload: SklandBindingPayload): AkTarget[] {
 export async function importAkData(
   target: AkTarget,
   credential: SklandCredential,
+  destination: AkImportDestination = {
+    game: 'arknights',
+    key: `new:${target.key}`,
+    kind: 'new',
+    akUid: target.akUid,
+    nickname: target.nickname,
+    serverName: target.serverName,
+    channelMasterId: target.channelMasterId,
+  },
 ): Promise<ImportOutcome> {
   const [warehouse, details] = await Promise.all([
     getWarehouseInfo(target.akUid, credential.cred, credential.token).catch((error: unknown) => {
@@ -97,9 +107,10 @@ export async function importAkData(
     const saved = await saveAkOperators({
       playerInfo: {
         ...warehouse.playerInfo,
-        channelName: target.serverName,
-        channelMasterId: target.channelMasterId,
-        nickName: target.nickname,
+        akUid: destination.akUid,
+        channelName: destination.serverName || target.serverName,
+        channelMasterId: destination.channelMasterId || target.channelMasterId,
+        nickName: destination.nickname || target.nickname,
       },
       operators: warehouse.operators,
       ...details,

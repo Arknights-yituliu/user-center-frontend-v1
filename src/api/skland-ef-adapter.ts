@@ -5,7 +5,12 @@ import {
 } from './skland-core'
 import { getEndfieldCardDetail } from './skland-endfield-api'
 import { saveEfPlayerData } from './user-center/ef-account-api'
-import { targetKey, type EfTarget, type ImportOutcome } from '../types/skland-import'
+import {
+  targetKey,
+  type EfImportDestination,
+  type EfTarget,
+  type ImportOutcome,
+} from '../types/skland-import'
 
 /**
  * 终末地适配层：绑定列表解析 / 数据拉取 / 上传
@@ -86,6 +91,16 @@ export function parseEfTargets(payload: SklandBindingPayload): EfTarget[] {
 export async function importEfData(
   target: EfTarget,
   credential: SklandCredential,
+  destination: EfImportDestination = {
+    game: 'endfield',
+    key: `new:${target.key}`,
+    kind: 'new',
+    roleId: target.roleId,
+    serverId: target.serverId,
+    serverType: target.serverType,
+    serverName: target.serverName,
+    nickname: target.nickname,
+  },
 ): Promise<ImportOutcome> {
   let detail
   try {
@@ -102,11 +117,11 @@ export async function importEfData(
 
   try {
     await saveEfPlayerData({
-      roleId: target.roleId,
-      serverId: target.serverId,
-      serverType: target.serverType,
-      serverName: target.serverName,
-      nickName: target.nickname,
+      roleId: destination.roleId,
+      serverId: destination.serverId,
+      serverType: destination.serverType || target.serverType,
+      serverName: destination.serverName || target.serverName,
+      nickName: destination.nickname || target.nickname,
       playerData: detail,
     })
     return {

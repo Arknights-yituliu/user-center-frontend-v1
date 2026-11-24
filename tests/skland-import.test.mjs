@@ -287,6 +287,40 @@ test('Arknights uploads the selected binding profile inside playerInfo with stri
   }
 })
 
+test('Arknights reads the source UID but saves into the selected destination UID', async () => {
+  const { binding, importer, responses, calls } = setup({
+    akSaveResponse: tclOk({ createdCount: 1, updatedCount: 0, unchangedCount: 0 }),
+  })
+  responses.push(sklandOk(bindingPayload({ ak: [akEntry({ uid: '1001' })] })))
+
+  await binding.load(credential)
+  await importer.run(credential, [{
+    source: binding.akTargets.value[0],
+    destination: {
+      game: 'arknights',
+      key: 'existing:arknights:skland:2002',
+      kind: 'existing',
+      source: 'skland',
+      akUid: '2002',
+      nickname: '目标账号',
+      serverName: 'B服',
+      channelMasterId: '2',
+    },
+  }])
+
+  const reads = sklandCalls(calls).filter((call) => [
+    '/api/v1/game/cultivate/player',
+    '/api/v1/game/player/info',
+  ].includes(new URL(call.url).pathname))
+  assert.ok(reads.length > 0)
+  assert.ok(reads.every((call) => new URL(call.url).searchParams.get('uid') === '1001'))
+  const upload = tclCalls(calls).find((call) => call.url === '/user/ak-accounts/operators/save')
+  assert.equal(upload.config.data.playerInfo.akUid, '2002')
+  assert.equal(upload.config.data.playerInfo.channelName, 'B服')
+  assert.equal(upload.config.data.playerInfo.channelMasterId, '2')
+  assert.equal(upload.config.data.playerInfo.nickName, '目标账号')
+})
+
 async function runAkImport(options) {
   const { importer, calls } = setup({
     ...options,

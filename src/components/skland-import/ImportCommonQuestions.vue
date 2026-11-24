@@ -27,7 +27,6 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  margin-top: 28px;
   padding: 24px;
   border: 1px solid var(--site-line);
   background: var(--site-surface);

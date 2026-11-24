@@ -7,7 +7,9 @@ import type {
   AkTarget,
   EfTarget,
   GameScope,
+  ImportDestination,
   ImportOutcome,
+  ImportSelection,
   SklandImportError,
   SklandTarget,
 } from '../types/skland-import'
@@ -20,6 +22,35 @@ function isImportError(value: unknown): value is SklandImportError {
     'stage' in value &&
     'message' in value
   )
+}
+
+function defaultDestination(source: SklandTarget): ImportDestination {
+  if (source.game === 'arknights') {
+    return {
+      game: 'arknights',
+      key: `new:${source.key}`,
+      kind: 'new',
+      akUid: source.akUid,
+      nickname: source.nickname,
+      serverName: source.serverName,
+      channelMasterId: source.channelMasterId,
+    }
+  }
+  return {
+    game: 'endfield',
+    key: `new:${source.key}`,
+    kind: 'new',
+    roleId: source.roleId,
+    serverId: source.serverId,
+    serverType: source.serverType,
+    serverName: source.serverName,
+    nickname: source.nickname,
+  }
+}
+
+function normalizeSelection(value: SklandTarget | ImportSelection): ImportSelection {
+  if ('source' in value && 'destination' in value) return value
+  return { source: value, destination: defaultDestination(value) }
 }
 
 /**
@@ -73,7 +104,10 @@ export function useSklandImport() {
    * @param credential 本次会话的森空岛凭证（两个 adapter 复用同一份）
    * @param targets 已选中的目标（可能同时含两个游戏）
    */
-  async function run(credential: SklandCredential, targets: SklandTarget[]): Promise<void> {
+  async function run(
+    credential: SklandCredential,
+    targets: Array<SklandTarget | ImportSelection>,
+  ): Promise<void> {
     if (running.value) return
     reset()
 
@@ -83,22 +117,32 @@ export function useSklandImport() {
       return
     }
 
-    const chosen = targets.filter((target) => isInScope(target.game))
+    const chosen = targets
+      .map(normalizeSelection)
+      .filter((selection) => isInScope(selection.source.game))
     if (!chosen.length) return
 
     running.value = true
     try {
       const settled = await Promise.allSettled(
-        chosen.map((target) =>
-          target.game === 'arknights'
-            ? importAkData(target as AkTarget, credential)
-            : importEfData(target as EfTarget, credential),
+        chosen.map((selection) =>
+          selection.source.game === 'arknights'
+            ? importAkData(
+                selection.source as AkTarget,
+                credential,
+                selection.destination as Extract<ImportDestination, { game: 'arknights' }>,
+              )
+            : importEfData(
+                selection.source as EfTarget,
+                credential,
+                selection.destination as Extract<ImportDestination, { game: 'endfield' }>,
+              ),
         ),
       )
       if (disposed) return
 
       results.value = settled.map((result, index) => {
-        const game = chosen[index]!.game
+        const game = chosen[index]!.source.game
         if (result.status === 'fulfilled') return result.value
         const error = isImportError(result.reason)
           ? result.reason

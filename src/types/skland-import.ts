@@ -8,6 +8,59 @@
 /** 参与导入的游戏 */
 export type GameScope = 'arknights' | 'endfield'
 
+/** 明日方舟数据来源；手动版与森空岛版是两种不同的账号来源。 */
+export type AkDataSource = 'skland' | 'manual'
+
+/** 从游戏数据页带入导入页的明日方舟目标。 */
+export interface ArknightsImportTarget {
+  game: 'arknights'
+  source: AkDataSource
+  akUid: string
+}
+
+/** 从游戏数据页带入导入页的终末地目标。 */
+export interface EndfieldImportTarget {
+  game: 'endfield'
+  roleId: string
+  serverId: string
+}
+
+/** 导入页 URL 上携带的指定目标。 */
+export type GameDataImportTarget = ArknightsImportTarget | EndfieldImportTarget
+
+/** 导入时实际写入的明日方舟云端子账号。 */
+export interface AkImportDestination {
+  game: 'arknights'
+  key: string
+  kind: 'existing' | 'new'
+  source?: AkDataSource
+  akUid: string
+  nickname: string
+  serverName: string
+  channelMasterId: string
+}
+
+/** 导入时实际写入的终末地云端子账号。 */
+export interface EfImportDestination {
+  game: 'endfield'
+  key: string
+  kind: 'existing' | 'new'
+  roleId: string
+  serverId: string
+  serverType: string
+  serverName: string
+  nickname: string
+}
+
+/** 任一游戏的云端写入目标。 */
+export type ImportDestination = AkImportDestination | EfImportDestination
+
+/** 森空岛来源与云端写入目标组成的一次导入选择。 */
+export interface ImportSelection {
+  source: SklandTarget
+  destination: ImportDestination
+}
+
 /** 导入失败阶段 */
 export type ImportStage = 'credential' | 'binding' | 'fetch' | 'upload'
 
