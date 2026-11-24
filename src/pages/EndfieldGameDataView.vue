@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import EndfieldCardDetail from '../components/EndfieldCardDetail.vue'
 import {
@@ -24,6 +24,10 @@ let cloudVersion = 0
 function accountKey(account: { roleId: string; serverId: string }): string {
   return JSON.stringify([account.serverId, account.roleId])
 }
+
+const selectedAccount = computed(
+  () => accounts.value.find((account) => accountKey(account) === selectedCloudKey.value) ?? null,
+)
 
 function errorMessage(error: unknown, fallback: string): string {
   const payload = error as { code?: number; msg?: string; message?: string }
@@ -111,14 +115,30 @@ void loadAccounts()
           <h2 id="endfield-cloud-title">已导入的终末地角色。</h2>
           <p>选择云端角色，查看最近一次导入的数据。</p>
         </div>
-        <v-btn
-          v-if="loggedIn"
-          variant="text"
-          :loading="accountsLoading"
-          :disabled="accountsLoading"
-          @click="loadAccounts()"
-          >刷新存档</v-btn
-        >
+        <div class="section-heading-actions">
+          <v-btn
+            v-if="loggedIn && selectedAccount"
+            variant="text"
+            :to="{
+              path: '/gamedata-import',
+              query: {
+                targetGame: 'endfield',
+                roleId: selectedAccount.roleId,
+                serverId: selectedAccount.serverId,
+              },
+            }"
+          >
+            通过森空岛更新
+          </v-btn>
+          <v-btn
+            v-if="loggedIn"
+            variant="text"
+            :loading="accountsLoading"
+            :disabled="accountsLoading"
+            @click="loadAccounts()"
+            >刷新存档</v-btn
+          >
+        </div>
       </div>
       <div v-if="!loggedIn" class="panel empty-state">
         <v-icon icon="mdi-cloud-lock-outline" size="32" />
@@ -187,6 +207,13 @@ void loadAccounts()
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 20px;
+}
+.section-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .section-label {
   margin: 0;
@@ -307,6 +334,9 @@ button:disabled {
   }
   .section-heading {
     align-items: flex-start;
+  }
+  .section-heading-actions {
+    justify-content: flex-start;
   }
   .section-heading h2 {
     font-size: 22px;

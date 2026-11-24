@@ -64,6 +64,12 @@ export interface OperatorStaticData {
   subProfessionLabels: Record<string, string>
 }
 
+/** 干员职业与分支的展示文案 */
+export interface OperatorProfessionDisplay {
+  profession: string
+  subProfession: string
+}
+
 /** 静态数据未加载 / 加载失败时的空表，便于视图侧直接使用 */
 export const EMPTY_OPERATOR_STATIC_DATA: OperatorStaticData = {
   operators: {},
@@ -151,15 +157,32 @@ export function getOperatorDisplayName(data: OperatorStaticData, charId: string)
 }
 
 /**
+ * 干员职业与分支展示文案；静态表缺失时返回 null
+ * @param data 已加载的静态数据
+ * @param charId 干员编码
+ */
+export function getOperatorProfessionDisplay(
+  data: OperatorStaticData,
+  charId: string,
+): OperatorProfessionDisplay | null {
+  const entry = getOperatorEntry(data, charId)
+  if (!entry) return null
+  return {
+    profession: data.professionLabels[entry.profession] || entry.profession,
+    subProfession:
+      data.subProfessionLabels[entry.subProfessionId] || entry.subProfessionId,
+  }
+}
+
+/**
  * 职业与分支文案，如「狙击 · 速射手」；缺一项时只显示已有的
  * @param data 已加载的静态数据
  * @param charId 干员编码
  */
 export function getOperatorProfessionText(data: OperatorStaticData, charId: string): string {
-  const entry = getOperatorEntry(data, charId)
-  if (!entry) return ''
-  const profession = data.professionLabels[entry.profession] || entry.profession
-  const subProfession = data.subProfessionLabels[entry.subProfessionId] || entry.subProfessionId
+  const display = getOperatorProfessionDisplay(data, charId)
+  if (!display) return ''
+  const { profession, subProfession } = display
   return [profession, subProfession].filter(Boolean).join(' · ')
 }
 

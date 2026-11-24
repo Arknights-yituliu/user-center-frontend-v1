@@ -2,6 +2,8 @@
 import { onBeforeUnmount, reactive } from 'vue'
 import { RouterLink } from 'vue-router'
 import { TCL_BASE_URL } from '../api/BASE_URL'
+import arknightsIcon from '../assets/ak.webp'
+import endfieldIcon from '../assets/ef.webp'
 import {
   PAT_READ_PATHS as readPaths,
   readPatGameData,
@@ -17,6 +19,7 @@ interface ReadResult {
 interface GameTest {
   game: PatGame
   title: string
+  icon: string
   token: string
   loading: boolean
   message: string
@@ -24,8 +27,24 @@ interface GameTest {
 }
 
 const tests = reactive<GameTest[]>([
-  { game: 'arknights', title: '明日方舟', token: '', loading: false, message: '', results: [] },
-  { game: 'endfield', title: '终末地', token: '', loading: false, message: '', results: [] },
+  {
+    game: 'arknights',
+    title: '明日方舟',
+    icon: arknightsIcon,
+    token: '',
+    loading: false,
+    message: '',
+    results: [],
+  },
+  {
+    game: 'endfield',
+    title: '终末地',
+    icon: endfieldIcon,
+    token: '',
+    loading: false,
+    message: '',
+    results: [],
+  },
 ])
 
 const controllers = new Set<AbortController>()
@@ -88,7 +107,10 @@ onBeforeUnmount(() => {
     <p>粘贴对应游戏的读 Token，测试数据读取接口。下方直接展示完整返回 JSON。</p>
 
     <section v-for="item in tests" :key="item.game" :data-game="item.game">
-      <h2>{{ item.title }}</h2>
+      <h2 class="read-token-game-title">
+        <img :src="item.icon" alt="" aria-hidden="true" />
+        <span>{{ item.title }}</span>
+      </h2>
       <p>
         数据读取接口：
         <code>GET {{ TCL_BASE_URL }}{{ readPaths[item.game] }}</code>
@@ -131,6 +153,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.read-token-game-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.read-token-game-title img {
+  display: block;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  object-fit: contain;
+}
+
 .json-preview {
   height: 400px;
   overflow: auto;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import { createMessage } from '../utils/message'
@@ -11,7 +11,7 @@ import {
   type AkAccountVO,
   type AkOperatorVO,
 } from '../api/user-center/ak-account-api'
-import { listPats, type PatVO } from '../api/user-center/pat-api'
+import { issuePat, listPats, type PatVO } from '../api/user-center/pat-api'
 import { getTclToken, getTclUid } from '../api/user-center/request'
 import OperatorCellEditor from '../components/OperatorCellEditor.vue'
 import { buildManualUploadPayload, buildRosterRows, type RosterRow } from '../utils/operator-roster'
@@ -27,7 +27,7 @@ import {
   getOperatorEquipIconId,
   getOperatorEquipName,
   getOperatorEntry,
-  getOperatorProfessionText,
+  getOperatorProfessionDisplay,
   getOperatorSkillIconId,
   getOperatorSkillName,
   loadOperatorStaticData,
@@ -56,11 +56,16 @@ const activeSource = ref<'skland' | 'manual'>('skland')
 const deleteAccountDialog = ref(false)
 const isEditingAccountNote = ref(false)
 const accountNoteDraft = ref('')
+const accountNotes = ref<Record<string, string>>({})
+const importMethodMenuRef = ref<HTMLElement | null>(null)
+const isImportMethodMenuOpen = ref(false)
 const pats = ref<PatVO[]>([])
 const gameDataTokenScopes = {
   read: 'arknights-data.read',
   write: 'arknights-data.write',
 } as const
+const gameDataTokenExpiry = 180 * 86400
+const generatingGameDataToken = ref<'read' | 'write' | null>(null)
 const operators = ref<AkOperatorVO[]>([])
 const isLoadingOperators = ref(false)
 const sourceLoadError = ref(false)
@@ -86,7 +91,10 @@ const activeAccount = computed(() =>
   ),
 )
 const activeAccountName = computed(() =>
-  activeAccount.value ? defaultAccountName(activeAccount.value) : '',
+  activeAccount.value ? accountDisplayName(activeAccount.value) : '',
+)
+const activeAccountRemark = computed(() =>
+  activeAccount.value ? accountNotes.value[accountKey(activeAccount.value)] || '' : '',
 )
 const activeReadToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.read))
 const activeWriteToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.write))
@@ -222,19 +230,52 @@ function formatDateTime(value: string): string {
   )}:${pad(date.getMinutes())}`
 }
 
-/** 卡片副标题：数据来源，替代过去 SKD_AK-xxx 这种拼接标识（只用于展示）。 */
-function accountSourceLabel(account: Pick<AkAccountVO, 'source'>): string {
-  return account.source === 'manual' ? '手动数据维护' : '森空岛数据同步'
+function accountKey(account: Pick<AkAccountVO, 'akUid' | 'source'>): string {
+  return `${account.source || 'skland'}:${account.akUid}`
 }
 
-/** 账号默认名称（未填备注时展示）：直接用 UID，不再拼 AK- 前缀 */
-function defaultAccountName(account: Pick<AkAccountVO, 'akUid'>): string {
-  return account.akUid
+/** 账号卡片主标题：优先显示森空岛昵称，缺失时回退到 UID。 */
+function accountDisplayName(account: Pick<AkAccountVO, 'akUid' | 'nickName'>): string {
+  return account.nickName?.trim() || account.akUid
+}
+
+function accountChannelName(account: Pick<AkAccountVO, 'channelName'>): string {
+  return account.channelName?.trim() || ''
+}
+
+function accountRemark(account: Pick<AkAccountVO, 'akUid' | 'source'>): string {
+  return accountNotes.value[accountKey(account)] || ''
+}
+
+function toggleImportMethodMenu(): void {
+  isImportMethodMenuOpen.value = !isImportMethodMenuOpen.value
+}
+
+function closeImportMethodMenu(): void {
+  isImportMethodMenuOpen.value = false
+}
+
+function handleImportMethodDocumentClick(event: MouseEvent): void {
+  const target = event.target
+  if (!(target instanceof Node)) return
+  if (!importMethodMenuRef.value?.contains(target)) closeImportMethodMenu()
+}
+
+function handleImportMethodDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') closeImportMethodMenu()
 }
 
 function startAccountNoteEdit(): void {
-  accountNoteDraft.value = activeAccountName.value
+  accountNoteDraft.value = activeAccountRemark.value
   isEditingAccountNote.value = true
+}
+
+function confirmAccountNoteEdit(): void {
+  if (!activeAccount.value) return
+  const key = accountKey(activeAccount.value)
+  accountNotes.value = { ...accountNotes.value, [key]: accountNoteDraft.value }
+  isEditingAccountNote.value = false
+  accountNoteDraft.value = ''
 }
 
 function cancelAccountNoteEdit(): void {
@@ -277,6 +318,34 @@ async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
     await copyText(record.token)
   } catch {
     return
+  }
+}
+
+function gameDataTokenName(scope: 'read' | 'write'): string {
+  const label = scope === 'read' ? '读token' : '写token'
+  const name = `明日方舟-${activeAkUid.value}-${label}`
+  return name.length > 50 ? name.slice(0, 50) : name
+}
+
+async function generateGameDataToken(scope: 'read' | 'write'): Promise<void> {
+  if (!activeAkUid.value || generatingGameDataToken.value) return
+  const gameUid = activeSource.value === 'manual' ? getTclUid() : activeAkUid.value
+  if (!gameUid) return
+  generatingGameDataToken.value = scope
+  try {
+    await issuePat({
+      expiresIn: gameDataTokenExpiry,
+      name: gameDataTokenName(scope),
+      scope: gameDataTokenScopes[scope],
+      payload: {
+        game_uid: gameUid,
+        game_name: '明日方舟',
+        source: activeSource.value,
+      },
+    })
+    await loadPats()
+  } finally {
+    generatingGameDataToken.value = null
   }
 }
 
@@ -388,6 +457,8 @@ async function loadAccounts(): Promise<void> {
  */
 async function viewAccount(akUid: string, source: 'skland' | 'manual' = 'skland'): Promise<void> {
   if (isSavingManual.value) return
+  isEditingAccountNote.value = false
+  accountNoteDraft.value = ''
   activeAkUid.value = akUid
   activeSource.value = source
   resetRosterFilters()
@@ -458,12 +529,6 @@ async function uploadManualOperators(): Promise<void> {
   }
 }
 
-/** 手动重新拉取当前账号的干员数据 */
-async function refreshOperators(): Promise<void> {
-  if (!activeAkUid.value) return
-  await viewAccount(activeAkUid.value, activeSource.value)
-}
-
 /** 切换到上一页 */
 function goPrevPage(): void {
   if (currentPage.value > 1) currentPage.value -= 1
@@ -480,6 +545,16 @@ void loadPats()
 // 干员静态表（名称 / 星级 / 职业）异步补全，失败时不影响表格本身的展示
 void loadOperatorStaticData().then((data) => {
   operatorStatic.value = data
+})
+
+onMounted(() => {
+  document.addEventListener('click', handleImportMethodDocumentClick)
+  document.addEventListener('keydown', handleImportMethodDocumentKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleImportMethodDocumentClick)
+  document.removeEventListener('keydown', handleImportMethodDocumentKeydown)
 })
 </script>
 
@@ -528,14 +603,6 @@ void loadOperatorStaticData().then((data) => {
         </div>
       </div>
 
-      <div v-else-if="!accounts.length" class="operator-editor-shell">
-        <div class="operator-editor-empty">
-          <v-icon icon="mdi-account-plus-outline" size="30"></v-icon>
-          <h3>还没有绑定账号。</h3>
-          <p>用上方的任意一种方式导入一次数据，即可创建绑定。</p>
-        </div>
-      </div>
-
       <div v-else class="operator-account-grid">
         <button
           v-for="account in accounts"
@@ -549,62 +616,123 @@ void loadOperatorStaticData().then((data) => {
           :disabled="isSavingManual || isLoadingOperators"
           @click="viewAccount(account.akUid, account.source || 'skland')"
         >
-          <span class="operator-account-card-title">{{ defaultAccountName(account) }}</span>
-          <span class="operator-account-card-subtitle">{{ accountSourceLabel(account) }}</span>
-          <span class="operator-account-card-meta">
-            <small>账户昵称</small>
-            <strong>{{ account.nickName?.trim() || '未同步' }}</strong>
+          <span class="operator-account-card-title-row">
+            <span class="operator-account-card-title">{{ accountDisplayName(account) }}</span>
+            <span v-if="accountChannelName(account)" class="operator-account-channel-badge">
+              {{ accountChannelName(account) }}
+            </span>
+          </span>
+          <span v-if="accountRemark(account)" class="operator-account-card-subtitle">
+            {{ accountRemark(account) }}
           </span>
           <span class="operator-account-card-meta">
-            <small>渠道名称</small>
-            <strong>{{ account.channelName?.trim() || '未同步' }}</strong>
-          </span>
-          <span class="operator-account-card-meta">
-            <small>上次更新时间</small>
-            <strong>{{ formatDateTime(account.updateTime) }}</strong>
+            <small>游戏 UID</small>
+            <strong>{{ account.akUid }}</strong>
           </span>
           <span class="operator-account-card-meta">
             <small>创建时间</small>
             <strong>{{ formatDateTime(account.createTime) }}</strong>
           </span>
+          <span class="operator-account-card-meta">
+            <small>上次更新时间</small>
+            <strong>{{ formatDateTime(account.updateTime) }}</strong>
+          </span>
         </button>
-        <button
-          class="operator-account-card operator-account-card-add"
-          type="button"
-          disabled
-          aria-label="添加新的子账号"
-        >
-          <span class="operator-account-card-add-symbol" aria-hidden="true">+</span>
-        </button>
+        <div ref="importMethodMenuRef" class="operator-account-add-wrap">
+          <button
+            class="operator-account-card operator-account-card-add"
+            type="button"
+            aria-label="添加新的子账号"
+            :aria-expanded="isImportMethodMenuOpen"
+            aria-controls="operator-account-import-menu"
+            @click.stop="toggleImportMethodMenu"
+          >
+            <span class="operator-account-card-add-symbol" aria-hidden="true">+</span>
+          </button>
+          <div
+            v-if="isImportMethodMenuOpen"
+            id="operator-account-import-menu"
+            class="operator-account-import-menu"
+            role="menu"
+          >
+            <p class="operator-account-import-menu-title">选择导入方式</p>
+            <RouterLink
+              class="operator-account-import-option"
+              role="menuitem"
+              to="/gamedata-import"
+              @click="closeImportMethodMenu"
+            >
+              森空岛导入
+            </RouterLink>
+            <RouterLink
+              class="operator-account-import-option"
+              role="menuitem"
+              to="/gamedata-import?tab=json"
+              @click="closeImportMethodMenu"
+            >
+              通过json导入
+            </RouterLink>
+            <RouterLink
+              class="operator-account-import-option"
+              role="menuitem"
+              to="/gamedata-import?tab=third-party"
+              @click="closeImportMethodMenu"
+            >
+              第三方授权
+            </RouterLink>
+          </div>
+        </div>
       </div>
 
       <div v-if="activeAkUid" class="operator-account-action-bar" aria-label="子账号操作">
         <div class="operator-account-action-group">
           <div class="operator-account-token-action">
-            <span>只读 Token</span>
+            <div class="operator-account-token-heading">
+              <span>只读 Token</span>
+              <button
+                v-if="activeReadToken"
+                class="operator-account-copy-button"
+                type="button"
+                aria-label="复制只读 Token"
+                @click="copyGameDataToken(activeReadToken)"
+              >
+                <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
+              </button>
+              <button
+                v-else
+                class="operator-account-action"
+                type="button"
+                :disabled="generatingGameDataToken === 'read'"
+                @click="generateGameDataToken('read')"
+              >
+                尚未生成token，点击生成
+              </button>
+            </div>
             <code v-if="activeReadToken">{{ maskedGameDataToken(activeReadToken) }}</code>
-            <button
-              v-if="activeReadToken"
-              class="operator-account-copy-button"
-              type="button"
-              aria-label="复制只读 Token"
-              @click="copyGameDataToken(activeReadToken)"
-            >
-              <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
-            </button>
           </div>
           <div class="operator-account-token-action">
-            <span>只写 Token</span>
+            <div class="operator-account-token-heading">
+              <span>只写 Token</span>
+              <button
+                v-if="activeWriteToken"
+                class="operator-account-copy-button"
+                type="button"
+                aria-label="复制只写 Token"
+                @click="copyGameDataToken(activeWriteToken)"
+              >
+                <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
+              </button>
+              <button
+                v-else
+                class="operator-account-action"
+                type="button"
+                :disabled="generatingGameDataToken === 'write'"
+                @click="generateGameDataToken('write')"
+              >
+                尚未生成token，点击生成
+              </button>
+            </div>
             <code v-if="activeWriteToken">{{ maskedGameDataToken(activeWriteToken) }}</code>
-            <button
-              v-if="activeWriteToken"
-              class="operator-account-copy-button"
-              type="button"
-              aria-label="复制只写 Token"
-              @click="copyGameDataToken(activeWriteToken)"
-            >
-              <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
-            </button>
           </div>
           <RouterLink class="operator-account-action operator-account-action-link" to="/projects">
             前往授权管理设置 Token
@@ -614,14 +742,35 @@ void loadOperatorStaticData().then((data) => {
           <div class="operator-account-action-row">
             <span class="operator-account-action-label">更新数据</span>
             <div class="operator-account-action-options">
-              <button class="operator-account-action" type="button">通过森空岛更新</button>
-              <button class="operator-account-action" type="button">通过上传 JSON 更新</button>
+              <RouterLink
+                class="operator-account-action operator-account-action-link"
+                :to="{
+                  path: '/gamedata-import',
+                  query: { targetGame: 'arknights', source: activeSource, akUid: activeAkUid },
+                }"
+              >
+                通过森空岛更新
+              </RouterLink>
+              <RouterLink
+                class="operator-account-action operator-account-action-link"
+                :to="{
+                  path: '/gamedata-import',
+                  query: {
+                    tab: 'json',
+                    targetGame: 'arknights',
+                    source: activeSource,
+                    akUid: activeAkUid,
+                  },
+                }"
+              >
+                通过上传 JSON 更新
+              </RouterLink>
             </div>
           </div>
           <div class="operator-account-action-row">
             <span class="operator-account-action-label">子账号备注</span>
             <div v-if="!isEditingAccountNote" class="operator-account-action-options">
-              <span class="operator-account-note-value">{{ activeAccountName }}</span>
+              <span class="operator-account-note-value">{{ activeAccountRemark }}</span>
               <button class="operator-account-action" type="button" @click="startAccountNoteEdit">
                 编辑
               </button>
@@ -634,7 +783,9 @@ void loadOperatorStaticData().then((data) => {
                 maxlength="12"
                 aria-label="子账号备注"
               />
-              <button class="operator-account-action" type="button">确认</button>
+              <button class="operator-account-action" type="button" @click="confirmAccountNoteEdit">
+                确认
+              </button>
               <button class="operator-account-action" type="button" @click="cancelAccountNoteEdit">
                 取消
               </button>
@@ -677,591 +828,620 @@ void loadOperatorStaticData().then((data) => {
           <h2 id="game-data-roster-title">干员数据</h2>
         </div>
         <div v-if="accounts.length" class="operator-editor-summary">
-          <span>共</span>
-          <strong>{{ operatorTotal }}</strong>
-          <small>名干员 · 已招募 {{ recruitedCount }}</small>
+          <span>已招募</span>
+          <strong>{{ recruitedCount }}</strong>
+          <small>/ {{ operatorTotal }} 名干员</small>
         </div>
       </div>
 
-      <div class="operator-editor-shell">
-        <div v-if="isLoadingAccounts" class="operator-editor-empty">
-          <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
-          <p>正在读取账号。</p>
-        </div>
+      <div v-if="isLoadingAccounts" class="operator-editor-shell">
+        <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
+        <p>正在读取账号。</p>
+      </div>
 
-        <div v-else-if="!accounts.length" class="operator-editor-empty">
-          <p>导入干员后，你的干员会显示在此处</p>
-        </div>
+      <div v-else-if="!accounts.length" class="operator-editor-shell">
+        <p>导入干员后，你的干员会显示在此处</p>
+      </div>
 
-        <template v-else>
-          <div class="operator-editor-toolbar">
-          <div class="operator-editor-toolbar-controls">
-            <v-text-field
-              v-model="keyword"
-              class="operator-search-field"
-              label="搜索名称或 id"
-              prepend-inner-icon="mdi-magnify"
-              variant="outlined"
-              density="compact"
-              clearable
-              :disabled="!activeAkUid && !isManualEditing"
-              hide-details
-            ></v-text-field>
-            <div class="operator-editor-actions">
+      <template v-else>
+        <div class="operator-roster-layout">
+          <div class="operator-roster-controls operator-editor-shell">
+            <div class="operator-roster-filters" role="group" aria-label="干员筛选">
+              <v-select
+                v-model="rarityFilter"
+                class="operator-filter-field operator-rarity-filter"
+                label="星级"
+                :items="[
+                  { title: '全部星级', value: 'all' },
+                  ...rarityOptions.map((value) => ({ title: `${value} 星`, value })),
+                ]"
+                variant="outlined"
+                density="compact"
+                :disabled="!activeAkUid && !isManualEditing"
+                hide-details
+              ></v-select>
+              <v-select
+                v-model="ownedFilter"
+                class="operator-filter-field operator-owned-filter"
+                label="是否招募"
+                :items="[
+                  { title: '全部状态', value: 'all' },
+                  { title: '已招募', value: 1 },
+                  { title: '未招募', value: 0 },
+                ]"
+                variant="outlined"
+                density="compact"
+                :disabled="!activeAkUid && !isManualEditing"
+                hide-details
+              ></v-select>
+              <v-select
+                v-model="professionFilter"
+                class="operator-filter-field operator-profession-filter"
+                label="职业"
+                :items="professionOptions"
+                variant="outlined"
+                density="compact"
+                :disabled="!activeAkUid && !isManualEditing"
+                hide-details
+              ></v-select>
+              <v-select
+                v-model="yearFilter"
+                class="operator-filter-field operator-year-filter"
+                label="实装年份"
+                :items="[
+                  { title: '全部年份', value: 'all' },
+                  ...yearOptions.map((value) => ({ title: `${value} 年`, value })),
+                ]"
+                variant="outlined"
+                density="compact"
+                :disabled="!activeAkUid && !isManualEditing"
+                hide-details
+              ></v-select>
               <button
-                class="operator-editor-secondary"
+                class="operator-editor-secondary operator-filter-reset"
                 type="button"
-                :disabled="!activeAkUid || isLoadingOperators || isSavingManual"
-                @click="refreshOperators"
+                aria-label="重置筛选"
+                title="重置筛选"
+                :disabled="!hasActiveFilters || (!activeAkUid && !isManualEditing)"
+                @click="resetRosterFilters"
               >
-                <v-icon icon="mdi-refresh" size="16"></v-icon>
-                {{ isLoadingOperators ? '读取中' : '重新读取' }}
+                <v-icon icon="mdi-filter-off-outline" size="18" aria-hidden="true"></v-icon>
               </button>
             </div>
+
+            <div class="operator-manual-toolbar">
+              <div class="operator-manual-account">
+                <span class="operator-manual-account-item">
+                  <small>游戏 UID</small>
+                  <strong>{{ activeAkUid }}</strong>
+                </span>
+                <span v-if="activeAccount?.nickName?.trim()" class="operator-manual-account-item">
+                  <small>账号昵称</small>
+                  <strong>{{ activeAccount.nickName }}</strong>
+                </span>
+              </div>
+              <span v-if="dirtyCount" class="operator-manual-status" aria-live="polite">
+                修改了 {{ dirtyCount }} 条干员数据
+              </span>
+              <div class="operator-manual-actions">
+                <v-switch
+                  v-model="isManualEditing"
+                  class="operator-manual-switch"
+                  label="手动编辑模式"
+                  color="primary"
+                  density="compact"
+                  :disabled="!canStartManualEditing"
+                  hide-details
+                  inset
+                ></v-switch>
+                <button
+                  class="operator-editor-primary"
+                  type="button"
+                  :disabled="!canEditOperators || !dirtyCount"
+                  @click="uploadManualOperators"
+                >
+                  <v-icon
+                    :icon="isSavingManual ? 'mdi-loading' : 'mdi-cloud-upload-outline'"
+                    size="16"
+                  ></v-icon>
+                  {{ isSavingManual ? '上传中…' : '手动上传' }}
+                </button>
+              </div>
+            </div>
+            <div class="operator-roster-search">
+              <v-text-field
+                v-model="keyword"
+                class="operator-search-field"
+                label="搜索干员"
+                prepend-inner-icon="mdi-magnify"
+                variant="outlined"
+                density="compact"
+                clearable
+                :disabled="!activeAkUid && !isManualEditing"
+                hide-details
+              ></v-text-field>
+            </div>
           </div>
-          </div>
 
-        <div class="operator-roster-filters" role="group" aria-label="干员筛选">
-          <div class="operator-filter-heading">
-            <v-icon icon="mdi-filter-variant" size="18"></v-icon>
-            <span>筛选</span>
-          </div>
-          <v-select
-            v-model="rarityFilter"
-            class="operator-filter-field operator-rarity-filter"
-            label="星级"
-            :items="[
-              { title: '全部星级', value: 'all' },
-              ...rarityOptions.map((value) => ({ title: `${value} 星`, value })),
-            ]"
-            variant="outlined"
-            density="compact"
-            :disabled="!activeAkUid && !isManualEditing"
-            hide-details
-          ></v-select>
-          <v-select
-            v-model="ownedFilter"
-            class="operator-filter-field operator-owned-filter"
-            label="是否招募"
-            :items="[
-              { title: '全部状态', value: 'all' },
-              { title: '已招募', value: 1 },
-              { title: '未招募', value: 0 },
-            ]"
-            variant="outlined"
-            density="compact"
-            :disabled="!activeAkUid && !isManualEditing"
-            hide-details
-          ></v-select>
-          <v-select
-            v-model="professionFilter"
-            class="operator-filter-field operator-profession-filter"
-            label="职业"
-            :items="professionOptions"
-            variant="outlined"
-            density="compact"
-            :disabled="!activeAkUid && !isManualEditing"
-            hide-details
-          ></v-select>
-          <v-select
-            v-model="yearFilter"
-            class="operator-filter-field operator-year-filter"
-            label="实装年份"
-            :items="[
-              { title: '全部年份', value: 'all' },
-              ...yearOptions.map((value) => ({ title: `${value} 年`, value })),
-            ]"
-            variant="outlined"
-            density="compact"
-            :disabled="!activeAkUid && !isManualEditing"
-            hide-details
-          ></v-select>
-          <button
-            class="operator-editor-secondary operator-filter-reset"
-            type="button"
-            :disabled="!hasActiveFilters || (!activeAkUid && !isManualEditing)"
-            @click="resetRosterFilters"
-          >
-            重置筛选
-          </button>
-        </div>
+          <div class="operator-roster-data operator-editor-shell">
+            <div v-if="isLoadingOperators" class="operator-editor-empty">
+              <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
+              <h3>正在读取干员数据。</h3>
+              <p>正在向酸橙云查询该账号下的干员记录。</p>
+            </div>
 
-        <div class="operator-manual-toolbar">
-          <v-switch
-            v-model="isManualEditing"
-            class="operator-manual-switch"
-            label="手动修改"
-            color="primary"
-            density="compact"
-            :disabled="!canStartManualEditing"
-            hide-details
-            inset
-          ></v-switch>
-          <span class="operator-manual-status" aria-live="polite">
-            {{ dirtyCount ? `${dirtyCount} 名干员的修改尚未上传` : '开启后可修改练度和招募状态' }}
-          </span>
-          <button
-            class="operator-editor-primary"
-            type="button"
-            :disabled="!canEditOperators || !dirtyCount"
-            @click="uploadManualOperators"
-          >
-            <v-icon
-              :icon="isSavingManual ? 'mdi-loading' : 'mdi-cloud-upload-outline'"
-              size="16"
-            ></v-icon>
-            {{ isSavingManual ? '上传中…' : '手动上传' }}
-          </button>
-        </div>
+            <div v-else-if="sourceLoadError" class="operator-editor-empty">
+              <h3>干员数据读取失败。</h3>
+            </div>
 
-        <div v-if="isLoadingOperators" class="operator-editor-empty">
-          <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
-          <h3>正在读取干员数据。</h3>
-          <p>正在向酸橙云查询该账号下的干员记录。</p>
-        </div>
+            <div v-else-if="!filteredOperators.length" class="operator-editor-empty">
+              <v-icon icon="mdi-filter-off-outline" size="30"></v-icon>
+              <h3>{{ operatorTotal ? '没有匹配的干员。' : '该账号还没有干员数据。' }}</h3>
+              <p v-if="operatorTotal">调整搜索关键词或筛选条件后再试。</p>
+            </div>
 
-        <div v-else-if="sourceLoadError" class="operator-editor-empty">
-          <h3>干员数据读取失败。</h3>
-          <p>请点击重新读取，成功后即可开启手动修改。</p>
-        </div>
-
-        <div v-else-if="!filteredOperators.length" class="operator-editor-empty">
-          <v-icon icon="mdi-filter-off-outline" size="30"></v-icon>
-          <h3>{{ operatorTotal ? '没有匹配的干员。' : '该账号还没有干员数据。' }}</h3>
-          <p>
-            {{
-              operatorTotal
-                ? '调整搜索关键词或筛选条件后再试。'
-                : '该账号还没有干员数据。'
-            }}
-          </p>
-        </div>
-
-        <template v-else>
-          <div class="operator-roster-table-wrap">
-            <table class="operator-roster-table">
-              <thead>
-                <tr>
-                  <th scope="col">干员</th>
-                  <th scope="col">是否招募</th>
-                  <th scope="col">星级</th>
-                  <th scope="col">等级</th>
-                  <th scope="col">精英</th>
-                  <th scope="col">潜能</th>
-                  <th scope="col">通用技能</th>
-                  <th scope="col">一技能</th>
-                  <th scope="col">二技能</th>
-                  <th scope="col">三技能</th>
-                  <th scope="col">模组 X</th>
-                  <th scope="col">模组 Y</th>
-                  <th scope="col">模组 D</th>
-                  <th scope="col">模组 A</th>
-                  <th scope="col">模组 B</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="operator in pageOperators" :key="operator.id">
-                  <td class="operator-roster-operator">
-                    <div class="operator-roster-operator-inner">
-                      <img
-                        class="operator-avatar-img operator-avatar-img--bordered"
-                        :src="getOperatorAvatarUrl(operator.id)"
-                        :alt="getOperatorDisplayName(operatorStatic, operator.id)"
-                        :style="
-                          getOperatorAvatarStyle({
-                            size: 48,
-                            mobileSize: 38,
-                            rarity: operatorRarity(operator),
-                            bordered: true,
-                          })
-                        "
-                        loading="lazy"
-                        decoding="async"
-                        @error="hideBrokenAvatar"
-                      />
-                      <div class="operator-roster-operator-copy">
-                        <span class="operator-roster-name" :title="operator.id">
-                          {{ getOperatorDisplayName(operatorStatic, operator.id) }}
-                          <em
-                            v-if="operator.dirty || operator.manual"
-                            class="operator-roster-manual-tag"
-                            >{{ operator.dirty ? '待上传' : '手动' }}</em
+            <template v-else>
+              <div class="operator-roster-table-wrap">
+                <table class="operator-roster-table">
+                  <thead>
+                    <tr class="operator-roster-header-desktop">
+                      <th scope="col">干员</th>
+                      <th scope="col">是否招募</th>
+                      <th scope="col">星级</th>
+                      <th scope="col">等级</th>
+                      <th scope="col">精英</th>
+                      <th scope="col">潜能</th>
+                      <th scope="col">通用技能</th>
+                      <th scope="col">一技能</th>
+                      <th scope="col">二技能</th>
+                      <th scope="col">三技能</th>
+                      <th scope="col">模组 X</th>
+                      <th scope="col">模组 Y</th>
+                      <th scope="col">模组 D</th>
+                      <th scope="col">模组 A</th>
+                      <th scope="col">模组 B</th>
+                    </tr>
+                    <tr class="operator-roster-header-mobile operator-roster-header-mobile-top">
+                      <th scope="col">干员</th>
+                      <th scope="col">是否招募</th>
+                      <th scope="col">星级</th>
+                      <th scope="col">等级</th>
+                      <th scope="col">精英</th>
+                      <th scope="col">潜能</th>
+                      <th scope="col">通用技能</th>
+                    </tr>
+                    <tr class="operator-roster-header-mobile operator-roster-header-mobile-bottom">
+                      <th scope="col">一技能</th>
+                      <th scope="col">二技能</th>
+                      <th scope="col">三技能</th>
+                      <th scope="col">模组 X</th>
+                      <th scope="col">模组 Y</th>
+                      <th scope="col">模组 D</th>
+                      <th scope="col">模组 A</th>
+                      <th scope="col">模组 B</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="operator in pageOperators" :key="operator.id">
+                      <td class="operator-roster-operator">
+                        <div class="operator-roster-operator-inner">
+                          <img
+                            class="operator-avatar-img operator-avatar-img--bordered"
+                            :src="getOperatorAvatarUrl(operator.id)"
+                            :alt="getOperatorDisplayName(operatorStatic, operator.id)"
+                            :style="
+                              getOperatorAvatarStyle({
+                                size: 48,
+                                mobileSize: 38,
+                                rarity: operatorRarity(operator),
+                                bordered: true,
+                              })
+                            "
+                            loading="lazy"
+                            decoding="async"
+                            @error="hideBrokenAvatar"
+                          />
+                          <div class="operator-roster-operator-copy">
+                            <span class="operator-roster-name" :title="operator.id">
+                              {{ getOperatorDisplayName(operatorStatic, operator.id) }}
+                              <em
+                                v-if="operator.dirty || operator.manual"
+                                class="operator-roster-manual-tag"
+                                >{{ operator.dirty ? '待上传' : '手动' }}</em
+                              >
+                            </span>
+                            <span
+                              v-if="getOperatorProfessionDisplay(operatorStatic, operator.id)"
+                              class="operator-roster-meta operator-roster-profession"
+                            >
+                              <span
+                                class="operator-roster-profession-placeholder"
+                                aria-hidden="true"
+                              ></span>
+                              <span>
+                                {{
+                                  getOperatorProfessionDisplay(operatorStatic, operator.id)
+                                    ?.subProfession ||
+                                  getOperatorProfessionDisplay(operatorStatic, operator.id)
+                                    ?.profession
+                                }}
+                              </span>
+                            </span>
+                            <span v-else class="operator-roster-meta">未知职业</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          :class="[
+                            'operator-roster-owned',
+                            operator.owned
+                              ? 'operator-roster-owned--yes'
+                              : 'operator-roster-owned--no',
+                          ]"
+                          :disabled="!canEditOperators"
+                          :aria-label="`${getOperatorDisplayName(operatorStatic, operator.id)}：${operator.owned ? '已招募' : '未招募'}`"
+                          :aria-pressed="operator.owned === 1"
+                          @click="updateOperatorField(operator, 'owned', operator.owned ? 0 : 1)"
+                        >
+                          {{ operator.owned ? '已招募' : '未招募' }}
+                        </button>
+                      </td>
+                      <td>{{ operatorRarity(operator) }}</td>
+                      <td>
+                        <OperatorCellEditor
+                          kind="level"
+                          label="修改等级"
+                          :value="operator.level"
+                          :min="0"
+                          :max="90"
+                          :disabled="!canEditOperators"
+                          @commit="updateOperatorField(operator, 'level', $event)"
+                        />
+                      </td>
+                      <td>
+                        <OperatorCellEditor
+                          kind="elite"
+                          label="修改精英化"
+                          :value="operator.evolvePhase"
+                          :min="0"
+                          :max="2"
+                          :disabled="!canEditOperators"
+                          @commit="updateOperatorField(operator, 'evolvePhase', $event)"
+                        />
+                      </td>
+                      <td>{{ operator.potentialRank }}</td>
+                      <td>
+                        <OperatorCellEditor
+                          kind="main-skill"
+                          label="修改通用技能等级"
+                          :value="operator.mainSkillLevel"
+                          :min="1"
+                          :max="7"
+                          :disabled="!canEditOperators"
+                          @commit="updateOperatorField(operator, 'mainSkillLevel', $event)"
+                        />
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="skillIconUrl(operator.id, 0)"
+                            variant="overlay"
+                            kind="skill"
+                            label="修改技能1专精"
+                            :value="operator.skill1"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'skill1', $event)"
                           >
-                        </span>
-                        <span class="operator-roster-meta">
-                          {{ getOperatorProfessionText(operatorStatic, operator.id) || '未知职业' }}
-                        </span>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      :class="[
-                        'operator-roster-owned',
-                        operator.owned ? 'operator-roster-owned--yes' : 'operator-roster-owned--no',
-                      ]"
-                      :disabled="!canEditOperators"
-                      :aria-label="`${getOperatorDisplayName(operatorStatic, operator.id)}：${operator.owned ? '已招募' : '未招募'}`"
-                      :aria-pressed="operator.owned === 1"
-                      @click="updateOperatorField(operator, 'owned', operator.owned ? 0 : 1)"
-                    >
-                      {{ operator.owned ? '已招募' : '未招募' }}
-                    </button>
-                  </td>
-                  <td>{{ operatorRarity(operator) }}</td>
-                  <td>
-                    <OperatorCellEditor
-                      kind="level"
-                      label="修改等级"
-                      :value="operator.level"
-                      :min="0"
-                      :max="90"
-                      :disabled="!canEditOperators"
-                      @commit="updateOperatorField(operator, 'level', $event)"
-                    />
-                  </td>
-                  <td>
-                    <OperatorCellEditor
-                      kind="elite"
-                      label="修改精英化"
-                      :value="operator.evolvePhase"
-                      :min="0"
-                      :max="2"
-                      :disabled="!canEditOperators"
-                      @commit="updateOperatorField(operator, 'evolvePhase', $event)"
-                    />
-                  </td>
-                  <td>{{ operator.potentialRank }}</td>
-                  <td>
-                    <OperatorCellEditor
-                      kind="main-skill"
-                      label="修改通用技能等级"
-                      :value="operator.mainSkillLevel"
-                      :min="1"
-                      :max="7"
-                      :disabled="!canEditOperators"
-                      @commit="updateOperatorField(operator, 'mainSkillLevel', $event)"
-                    />
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="skillIconUrl(operator.id, 0)"
-                        variant="overlay"
-                        kind="skill"
-                        label="修改技能1专精"
-                        :value="operator.skill1"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'skill1', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon"
-                          :title="skillTitle(operator.id, 0, operator.skill1)"
-                        >
-                          <img
-                            class="operator-roster-skill-image"
-                            :src="skillIconUrl(operator.id, 0)"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <img
-                            v-if="operator.skill1 > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('skill', operator.skill1)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="skillIconUrl(operator.id, 1)"
-                        variant="overlay"
-                        kind="skill"
-                        label="修改技能2专精"
-                        :value="operator.skill2"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'skill2', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon"
-                          :title="skillTitle(operator.id, 1, operator.skill2)"
-                        >
-                          <img
-                            class="operator-roster-skill-image"
-                            :src="skillIconUrl(operator.id, 1)"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <img
-                            v-if="operator.skill2 > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('skill', operator.skill2)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="skillIconUrl(operator.id, 2)"
-                        variant="overlay"
-                        kind="skill"
-                        label="修改技能3专精"
-                        :value="operator.skill3"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'skill3', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon"
-                          :title="skillTitle(operator.id, 2, operator.skill3)"
-                        >
-                          <img
-                            class="operator-roster-skill-image"
-                            :src="skillIconUrl(operator.id, 2)"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <img
-                            v-if="operator.skill3 > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('skill', operator.skill3)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="equipIconUrl(operator.id, 'X')"
-                        variant="overlay"
-                        kind="module"
-                        label="修改模组X等级"
-                        :value="operator.equipX"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'equipX', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon operator-roster-progress-icon--mod"
-                          :title="equipTitle(operator.id, 'X', operator.equipX)"
-                        >
-                          <img
-                            class="operator-roster-equip-image"
-                            :src="equipIconUrl(operator.id, 'X')"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <span class="operator-roster-equip-label">{{
-                            equipLabel(operator.id, 'X')
-                          }}</span>
-                          <img
-                            v-if="operator.equipX > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('mod', operator.equipX)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="equipIconUrl(operator.id, 'Y')"
-                        variant="overlay"
-                        kind="module"
-                        label="修改模组Y等级"
-                        :value="operator.equipY"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'equipY', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon operator-roster-progress-icon--mod"
-                          :title="equipTitle(operator.id, 'Y', operator.equipY)"
-                        >
-                          <img
-                            class="operator-roster-equip-image"
-                            :src="equipIconUrl(operator.id, 'Y')"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <span class="operator-roster-equip-label">{{
-                            equipLabel(operator.id, 'Y')
-                          }}</span>
-                          <img
-                            v-if="operator.equipY > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('mod', operator.equipY)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="equipIconUrl(operator.id, 'D')"
-                        variant="overlay"
-                        kind="module"
-                        label="修改模组D等级"
-                        :value="operator.equipD"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'equipD', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon operator-roster-progress-icon--mod"
-                          :title="equipTitle(operator.id, 'D', operator.equipD)"
-                        >
-                          <img
-                            class="operator-roster-equip-image"
-                            :src="equipIconUrl(operator.id, 'D')"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <span class="operator-roster-equip-label">{{
-                            equipLabel(operator.id, 'D')
-                          }}</span>
-                          <img
-                            v-if="operator.equipD > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('mod', operator.equipD)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="equipIconUrl(operator.id, 'A')"
-                        variant="overlay"
-                        kind="module"
-                        label="修改模组A等级"
-                        :value="operator.equipA"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'equipA', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon operator-roster-progress-icon--mod"
-                          :title="equipTitle(operator.id, 'A', operator.equipA)"
-                        >
-                          <img
-                            class="operator-roster-equip-image"
-                            :src="equipIconUrl(operator.id, 'A')"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <span class="operator-roster-equip-label">{{
-                            equipLabel(operator.id, 'A')
-                          }}</span>
-                          <img
-                            v-if="operator.equipA > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('mod', operator.equipA)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="operator-roster-progress">
-                      <OperatorCellEditor
-                        v-if="equipIconUrl(operator.id, 'B')"
-                        variant="overlay"
-                        kind="module"
-                        label="修改模组B等级"
-                        :value="operator.equipB"
-                        :min="0"
-                        :max="3"
-                        :disabled="!canEditOperators"
-                        @commit="updateOperatorField(operator, 'equipB', $event)"
-                      >
-                        <span
-                          class="operator-roster-progress-icon operator-roster-progress-icon--mod"
-                          :title="equipTitle(operator.id, 'B', operator.equipB)"
-                        >
-                          <img
-                            class="operator-roster-equip-image"
-                            :src="equipIconUrl(operator.id, 'B')"
-                            alt=""
-                            loading="lazy"
-                          />
-                          <span class="operator-roster-equip-label">{{
-                            equipLabel(operator.id, 'B')
-                          }}</span>
-                          <img
-                            v-if="operator.equipB > 0"
-                            class="operator-roster-rank-badge"
-                            :src="rankBadgeUrl('mod', operator.equipB)"
-                            alt=""
-                          />
-                        </span>
-                      </OperatorCellEditor>
-                      <span v-else class="operator-roster-empty">—</span>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                            <span
+                              class="operator-roster-progress-icon"
+                              :title="skillTitle(operator.id, 0, operator.skill1)"
+                            >
+                              <img
+                                class="operator-roster-skill-image"
+                                :src="skillIconUrl(operator.id, 0)"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <img
+                                v-if="operator.skill1 > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('skill', operator.skill1)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="skillIconUrl(operator.id, 1)"
+                            variant="overlay"
+                            kind="skill"
+                            label="修改技能2专精"
+                            :value="operator.skill2"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'skill2', $event)"
+                          >
+                            <span
+                              class="operator-roster-progress-icon"
+                              :title="skillTitle(operator.id, 1, operator.skill2)"
+                            >
+                              <img
+                                class="operator-roster-skill-image"
+                                :src="skillIconUrl(operator.id, 1)"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <img
+                                v-if="operator.skill2 > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('skill', operator.skill2)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="skillIconUrl(operator.id, 2)"
+                            variant="overlay"
+                            kind="skill"
+                            label="修改技能3专精"
+                            :value="operator.skill3"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'skill3', $event)"
+                          >
+                            <span
+                              class="operator-roster-progress-icon"
+                              :title="skillTitle(operator.id, 2, operator.skill3)"
+                            >
+                              <img
+                                class="operator-roster-skill-image"
+                                :src="skillIconUrl(operator.id, 2)"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <img
+                                v-if="operator.skill3 > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('skill', operator.skill3)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="equipIconUrl(operator.id, 'X')"
+                            variant="overlay"
+                            kind="module"
+                            label="修改模组X等级"
+                            :value="operator.equipX"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'equipX', $event)"
+                          >
+                            <span
+                              class="operator-roster-progress-icon operator-roster-progress-icon--mod"
+                              :title="equipTitle(operator.id, 'X', operator.equipX)"
+                            >
+                              <img
+                                class="operator-roster-equip-image"
+                                :src="equipIconUrl(operator.id, 'X')"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <span class="operator-roster-equip-label">{{
+                                equipLabel(operator.id, 'X')
+                              }}</span>
+                              <img
+                                v-if="operator.equipX > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('mod', operator.equipX)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="equipIconUrl(operator.id, 'Y')"
+                            variant="overlay"
+                            kind="module"
+                            label="修改模组Y等级"
+                            :value="operator.equipY"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'equipY', $event)"
+                          >
+                            <span
+                              class="operator-roster-progress-icon operator-roster-progress-icon--mod"
+                              :title="equipTitle(operator.id, 'Y', operator.equipY)"
+                            >
+                              <img
+                                class="operator-roster-equip-image"
+                                :src="equipIconUrl(operator.id, 'Y')"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <span class="operator-roster-equip-label">{{
+                                equipLabel(operator.id, 'Y')
+                              }}</span>
+                              <img
+                                v-if="operator.equipY > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('mod', operator.equipY)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="equipIconUrl(operator.id, 'D')"
+                            variant="overlay"
+                            kind="module"
+                            label="修改模组D等级"
+                            :value="operator.equipD"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'equipD', $event)"
+                          >
+                            <span
+                              class="operator-roster-progress-icon operator-roster-progress-icon--mod"
+                              :title="equipTitle(operator.id, 'D', operator.equipD)"
+                            >
+                              <img
+                                class="operator-roster-equip-image"
+                                :src="equipIconUrl(operator.id, 'D')"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <span class="operator-roster-equip-label">{{
+                                equipLabel(operator.id, 'D')
+                              }}</span>
+                              <img
+                                v-if="operator.equipD > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('mod', operator.equipD)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="equipIconUrl(operator.id, 'A')"
+                            variant="overlay"
+                            kind="module"
+                            label="修改模组A等级"
+                            :value="operator.equipA"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'equipA', $event)"
+                          >
+                            <span
+                              class="operator-roster-progress-icon operator-roster-progress-icon--mod"
+                              :title="equipTitle(operator.id, 'A', operator.equipA)"
+                            >
+                              <img
+                                class="operator-roster-equip-image"
+                                :src="equipIconUrl(operator.id, 'A')"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <span class="operator-roster-equip-label">{{
+                                equipLabel(operator.id, 'A')
+                              }}</span>
+                              <img
+                                v-if="operator.equipA > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('mod', operator.equipA)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="operator-roster-progress">
+                          <OperatorCellEditor
+                            v-if="equipIconUrl(operator.id, 'B')"
+                            variant="overlay"
+                            kind="module"
+                            label="修改模组B等级"
+                            :value="operator.equipB"
+                            :min="0"
+                            :max="3"
+                            :disabled="!canEditOperators"
+                            @commit="updateOperatorField(operator, 'equipB', $event)"
+                          >
+                            <span
+                              class="operator-roster-progress-icon operator-roster-progress-icon--mod"
+                              :title="equipTitle(operator.id, 'B', operator.equipB)"
+                            >
+                              <img
+                                class="operator-roster-equip-image"
+                                :src="equipIconUrl(operator.id, 'B')"
+                                alt=""
+                                loading="lazy"
+                              />
+                              <span class="operator-roster-equip-label">{{
+                                equipLabel(operator.id, 'B')
+                              }}</span>
+                              <img
+                                v-if="operator.equipB > 0"
+                                class="operator-roster-rank-badge"
+                                :src="rankBadgeUrl('mod', operator.equipB)"
+                                alt=""
+                              />
+                            </span>
+                          </OperatorCellEditor>
+                          <span v-else class="operator-roster-empty">—</span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
-          <p class="operator-roster-hint">
-            修改先保留在当前页面，关闭手动修改开关后仍会保留；点击「手动上传」仅提交修改过的干员（包含取消招募），筛选和分页不会影响上传范围。
-          </p>
+              <p class="operator-roster-hint">
+                修改先保留在当前页面，关闭手动修改开关后仍会保留；点击「手动上传」仅提交修改过的干员（包含取消招募），筛选和分页不会影响上传范围。
+              </p>
 
-          <div class="operator-roster-pagination">
-            <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
-            <button
-              class="operator-editor-secondary"
-              type="button"
-              :disabled="currentPage <= 1"
-              @click="goPrevPage"
-            >
-              上一页
-            </button>
-            <button
-              class="operator-editor-secondary"
-              type="button"
-              :disabled="currentPage >= totalPages"
-              @click="goNextPage"
-            >
-              下一页
-            </button>
+              <div class="operator-roster-pagination">
+                <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
+                <button
+                  class="operator-editor-secondary"
+                  type="button"
+                  :disabled="currentPage <= 1"
+                  @click="goPrevPage"
+                >
+                  上一页
+                </button>
+                <button
+                  class="operator-editor-secondary"
+                  type="button"
+                  :disabled="currentPage >= totalPages"
+                  @click="goNextPage"
+                >
+                  下一页
+                </button>
+              </div>
+            </template>
           </div>
-        </template>
-        </template>
-      </div>
+        </div>
+      </template>
 
       <p class="operator-editor-note">
         游戏数据按账号维度保存在酸橙云，重复导入同一账号只会更新变化的字段。
@@ -1275,7 +1455,6 @@ void loadOperatorStaticData().then((data) => {
         <v-icon icon="mdi-arrow-top-right" size="16"></v-icon>
       </RouterLink>
     </footer>
-
   </main>
 </template>
 
@@ -1605,7 +1784,7 @@ void loadOperatorStaticData().then((data) => {
   border: 1px dashed var(--site-line);
   background: transparent;
   color: var(--site-accent);
-  cursor: default;
+  cursor: pointer;
 }
 
 .operator-account-card-add:hover {
@@ -1613,8 +1792,61 @@ void loadOperatorStaticData().then((data) => {
   background: var(--site-accent-soft);
 }
 
-.operator-account-card-add:disabled {
-  opacity: 1;
+.operator-account-add-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.operator-account-add-wrap .operator-account-card-add {
+  width: 100%;
+  height: 100%;
+}
+
+.operator-account-import-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 10px);
+  left: 0;
+  display: grid;
+  width: min(260px, calc(100vw - 32px));
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--site-line);
+  border-radius: 8px;
+  background: var(--site-surface);
+  box-shadow: 0 12px 24px rgb(0 0 0 / 0.12);
+}
+
+.operator-account-import-menu-title {
+  margin: 0 0 4px;
+  color: var(--site-ink);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.operator-account-import-option {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--site-line);
+  border-radius: 4px;
+  color: var(--site-ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.operator-account-import-option:hover,
+.operator-account-import-option:focus-visible {
+  border-color: var(--site-accent);
+  background: var(--site-accent-soft);
+  color: var(--site-ink);
+}
+
+.operator-account-import-option:focus-visible {
+  outline: 3px solid var(--site-warm);
+  outline-offset: -3px;
 }
 
 .operator-account-card-add-symbol {
@@ -1623,11 +1855,34 @@ void loadOperatorStaticData().then((data) => {
   line-height: 1;
 }
 
+.operator-account-card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
 .operator-account-card-title {
   overflow-wrap: anywhere;
   color: var(--site-ink);
   font-size: 20px;
   font-weight: 750;
+}
+
+.operator-account-channel-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 2px 7px;
+  border: 1px solid var(--site-line);
+  border-radius: 4px;
+  background: var(--site-accent-soft);
+  color: var(--site-accent);
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .operator-account-card-subtitle {
@@ -1663,7 +1918,7 @@ void loadOperatorStaticData().then((data) => {
 }
 
 .operator-account-action-group {
-  display: flex;
+  display: grid;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 20px;
@@ -1772,34 +2027,61 @@ void loadOperatorStaticData().then((data) => {
 }
 
 .operator-account-token-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: grid;
+  grid-template-rows: 18px 10px;
+  row-gap: 0;
+  height: 28px;
   min-height: 28px;
   color: var(--site-ink);
   font-size: 12px;
   font-weight: 750;
+  min-width: 0;
+}
+
+.operator-account-token-heading {
+  display: flex;
+  min-width: 0;
+  height: 18px;
+  align-items: center;
+  gap: 5px;
   white-space: nowrap;
 }
 
 .operator-account-token-action code {
+  display: block;
+  overflow: hidden;
+  min-width: 0;
   color: var(--site-muted);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0;
+  line-height: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .operator-account-copy-button {
   display: grid;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   place-items: center;
   padding: 0;
   border: 0;
   background: transparent;
   color: currentColor;
   cursor: pointer;
+}
+
+.operator-account-token-heading .operator-account-action {
+  min-height: 18px;
+  height: 18px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  font-size: 11px;
+  line-height: 18px;
+  text-overflow: ellipsis;
 }
 
 .operator-account-copy-button:hover {
@@ -1847,30 +2129,58 @@ void loadOperatorStaticData().then((data) => {
   background: var(--site-surface);
 }
 
-.operator-editor-toolbar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--site-line);
-  background: rgb(234 247 247 / 0.5);
+.operator-roster-layout {
+  display: grid;
+  gap: 16px;
 }
 
-.operator-editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.operator-roster-layout > .operator-editor-shell {
+  margin-top: 0;
+}
+
+.operator-roster-controls,
+.operator-roster-data {
+  min-width: 0;
 }
 
 .operator-manual-toolbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, auto);
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 22px;
+}
+
+.operator-manual-account {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 22px;
-  border-top: 1px solid var(--site-line);
-  border-bottom: 1px solid var(--site-line);
+  gap: 8px 18px;
+}
+
+.operator-manual-account-item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.operator-manual-account-item small {
+  color: var(--site-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.operator-manual-account-item strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--site-ink);
+  font-size: 13px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .operator-manual-switch {
@@ -1878,9 +2188,18 @@ void loadOperatorStaticData().then((data) => {
 }
 
 .operator-manual-status {
-  flex: 1 1 180px;
+  justify-self: center;
   color: var(--site-muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+
+.operator-manual-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .operator-roster-owned {
@@ -1918,38 +2237,33 @@ void loadOperatorStaticData().then((data) => {
   cursor: default;
 }
 
-.operator-editor-toolbar-controls {
-  display: grid;
-  grid-template-columns: minmax(190px, 1fr) auto;
-  align-items: center;
-  justify-content: end;
-  gap: 10px;
-  flex: 1;
-  min-width: 0;
-}
-
 .operator-search-field,
 .operator-filter-field {
   min-width: 0;
   margin: 0;
 }
 
+.operator-roster-search {
+  padding: 14px 22px 18px;
+}
+
 .operator-roster-filters {
   display: grid;
-  grid-template-columns: auto repeat(4, minmax(100px, 1fr)) auto;
+  grid-template-columns: repeat(4, minmax(100px, 1fr)) auto;
   align-items: center;
   gap: 12px;
   padding: 14px 22px;
   border-bottom: 1px solid var(--site-line);
 }
 
-.operator-filter-heading {
-  display: flex;
+.operator-filter-reset {
+  display: inline-flex;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
   align-items: center;
-  gap: 6px;
-  color: var(--site-muted);
-  font-size: 12px;
-  font-weight: 700;
+  justify-content: center;
+  padding: 0;
 }
 
 /* ---- 干员表格 ---- */
@@ -1960,21 +2274,30 @@ void loadOperatorStaticData().then((data) => {
 .operator-roster-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 16px;
+}
+
+.operator-roster-header-mobile {
+  display: none;
 }
 
 .operator-roster-table th,
 .operator-roster-table td {
   padding: 9px 12px;
   border-bottom: 1px solid var(--site-line);
-  text-align: left;
+  text-align: center;
+  vertical-align: middle;
   white-space: nowrap;
+}
+
+.operator-roster-table .operator-roster-operator {
+  text-align: left;
 }
 
 .operator-roster-table th {
   background: rgb(234 247 247 / 0.5);
   color: var(--site-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 750;
   letter-spacing: 0.1em;
 }
@@ -1990,6 +2313,7 @@ void loadOperatorStaticData().then((data) => {
 .operator-roster-operator-inner {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
 }
 
@@ -2001,20 +2325,39 @@ void loadOperatorStaticData().then((data) => {
 
 .operator-roster-name {
   color: var(--site-ink);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 750;
 }
 
 .operator-roster-meta {
   color: var(--site-muted);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
+}
+
+.operator-roster-profession {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  text-align: left;
+}
+
+.operator-roster-profession-placeholder {
+  display: inline-block;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: currentColor;
+  opacity: 0.65;
 }
 
 /* 与参考干员列表一致：技能方图、模组小图及类型名、左上角等级角标。 */
 .operator-roster-progress {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
 }
 
@@ -2228,35 +2571,14 @@ void loadOperatorStaticData().then((data) => {
     opacity: 0.6;
   }
 
-  .operator-editor-toolbar {
-    flex-direction: column;
-  }
-
-  .operator-editor-toolbar-controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-  }
-
-  .operator-search-field {
-    grid-column: 1 / -1;
-  }
-
   .operator-roster-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .operator-filter-heading {
-    grid-column: 1;
   }
 
   .operator-filter-reset {
     grid-column: 2;
     grid-row: 1;
     justify-self: end;
-  }
-
-  .operator-editor-actions {
-    justify-content: flex-start;
   }
 
   .operator-account-action-bar {
@@ -2266,6 +2588,147 @@ void loadOperatorStaticData().then((data) => {
   .operator-account-action-group + .operator-account-action-group {
     border-top: 1px solid var(--site-line);
     border-left: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .operator-manual-toolbar {
+    grid-template-columns: 1fr;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 18px;
+  }
+
+  .operator-manual-status {
+    justify-self: start;
+  }
+
+  .operator-manual-actions {
+    justify-content: flex-start;
+  }
+
+  .operator-roster-search {
+    padding: 14px 18px 18px;
+  }
+
+  .operator-roster-table-wrap {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .operator-roster-table {
+    display: block;
+    width: max(100%, 540px);
+    min-width: 0;
+  }
+
+  .operator-roster-table thead,
+  .operator-roster-table tbody {
+    display: block;
+  }
+
+  .operator-roster-table .operator-roster-header-desktop {
+    display: none;
+  }
+
+  .operator-roster-table .operator-roster-header-mobile {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    width: 100%;
+    min-width: 0;
+    background: var(--site-surface);
+  }
+
+  .operator-roster-table .operator-roster-header-mobile-top {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+  }
+
+  .operator-roster-table .operator-roster-header-mobile-bottom {
+    position: sticky;
+    z-index: 3;
+    bottom: 0;
+  }
+
+  .operator-roster-table .operator-roster-header-mobile th {
+    display: flex;
+    grid-column: span 1;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 34px;
+    padding: 6px 8px;
+    background: rgb(234 247 247 / 0.96);
+    box-shadow: 0 1px 0 var(--site-line);
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .operator-roster-table .operator-roster-header-mobile-bottom th {
+    grid-column: span 1;
+    box-shadow: 0 -1px 0 var(--site-line);
+  }
+
+  .operator-roster-table .operator-roster-header-mobile-top th:first-child {
+    grid-column: span 2;
+  }
+
+  .operator-roster-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: auto auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .operator-roster-table tbody tr > td {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding: 7px 8px;
+  }
+
+  .operator-roster-table tbody tr > td.operator-roster-operator {
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .operator-roster-table tbody tr > td:nth-child(-n + 7) {
+    grid-row: 1;
+    grid-column: span 1;
+    border-bottom: 0;
+  }
+
+  .operator-roster-table tbody tr > td:nth-child(n + 8) {
+    grid-row: 2;
+    grid-column: span 1;
+    border-top: 1px dashed rgb(72 78 88 / 35%);
+  }
+
+  .operator-roster-table tbody tr > td:first-child {
+    grid-column: span 2;
+  }
+
+  .operator-roster-table tbody tr:last-child > td:nth-child(n + 8) {
+    border-bottom: 0;
+  }
+
+  .operator-roster-operator-inner {
+    gap: 6px;
+  }
+
+  .operator-roster-operator-copy {
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .operator-roster-name,
+  .operator-roster-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -2289,16 +2752,6 @@ void loadOperatorStaticData().then((data) => {
     font-size: 28px;
   }
 
-  .operator-editor-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-    padding: 18px;
-  }
-
-  .operator-editor-toolbar-controls {
-    grid-template-columns: 1fr;
-  }
-
   .operator-account-action-row {
     align-items: flex-start;
     flex-direction: column;
@@ -2311,17 +2764,9 @@ void loadOperatorStaticData().then((data) => {
     width: 100%;
   }
 
-  .operator-search-field {
-    grid-column: auto;
-  }
-
   .operator-roster-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 14px 18px;
-  }
-
-  .operator-filter-heading {
-    grid-column: 1;
   }
 
   .operator-filter-reset {
