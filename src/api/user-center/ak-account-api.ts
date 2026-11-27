@@ -18,6 +18,8 @@ export interface AkAccountVO {
   channelName?: string | null
   /** 数据来源；旧接口未提供时视为森空岛自动导入 */
   source?: 'skland' | 'manual'
+  /** 是否为用户设置的默认数据来源 */
+  defaultFlag?: boolean
   /** 绑定关系创建时间（首次导入该账号数据时） */
   createTime: string
   /** 该账号干员数据最近一次导入时间 */
@@ -116,12 +118,12 @@ export interface AkOperatorSaveParams {
   playerInfo: {
     /** 目标游戏账号 UID，不超过 32 位可见 ASCII 字符；当前用户首次上传即建立绑定关系 */
     akUid: string
-    /** 森空岛绑定项渠道名称，缺失时传空串 */
-    channelName: string
-    /** 森空岛绑定项渠道标识，缺失时传空串 */
-    channelMasterId: string
-    /** 森空岛绑定项角色昵称，缺失时传空串 */
-    nickName: string
+    /** 森空岛绑定项渠道名称，省略时沿用已有值 */
+    channelName?: string
+    /** 森空岛绑定项渠道标识，省略时沿用已有值 */
+    channelMasterId?: string
+    /** 森空岛绑定项角色昵称，省略时沿用已有值 */
+    nickName?: string
   }
   /** 干员数组，不能为空 */
   operators: AkOperatorSaveItem[]
@@ -149,7 +151,7 @@ export interface AkUploadLimitVO {
 
 /**
  * 查询当前用户已绑定的游戏账号列表（GET /user/ak-accounts，需登录）
- * 按最近一次导入时间倒序，前端取首条即可默认展示最新导入的账号
+ * 默认来源排在首位，其余条目按最近变更时间倒序
  * @returns 已绑定账号列表，无绑定时为空数组
  */
 export function listAkAccounts(): Promise<TclResponse<AkAccountVO[]>> {

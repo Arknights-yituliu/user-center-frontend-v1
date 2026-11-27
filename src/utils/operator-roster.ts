@@ -72,23 +72,25 @@ export function buildRosterRows(
 
 /** 从全部分页中提取修改过的条目；取消招募也携带 owned=0 和完整练度字段。 */
 export function buildManualUploadPayload(rows: RosterRow[]): AkOperatorSaveItem[] {
-  return rows
-    .filter((row) => row.dirty)
-    .map((row) => ({
-      id: row.id,
-      owned: row.owned,
-      rarity: row.rarity,
-      level: row.level,
-      evolvePhase: row.evolvePhase,
-      mainSkillLevel: row.mainSkillLevel,
-      skill1: row.skill1,
-      skill2: row.skill2,
-      skill3: row.skill3,
-      equipX: row.equipX,
-      equipY: row.equipY,
-      equipD: row.equipD,
-      equipA: row.equipA,
-      equipB: row.equipB,
-      potentialRank: row.potentialRank,
-    }))
+  return rows.filter((row) => row.dirty).map(toOperatorSaveItem)
+}
+
+export function toOperatorSaveItem(row: AkOperatorVO): AkOperatorSaveItem {
+  return {
+    id: row.id,
+    owned: row.owned ?? 1,
+    rarity: row.rarity,
+    level: row.level,
+    evolvePhase: row.evolvePhase,
+    mainSkillLevel: row.mainSkillLevel,
+    skill1: row.skill1,
+    skill2: row.skill2,
+    skill3: row.skill3,
+    equipX: row.equipX,
+    equipY: row.equipY,
+    equipD: row.equipD,
+    equipA: row.equipA,
+    equipB: row.equipB,
+    potentialRank: row.potentialRank,
+  }
 }
