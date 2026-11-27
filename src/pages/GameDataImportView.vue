@@ -417,7 +417,6 @@ void loadCloudAccounts()
       <SklandImportView
         v-if="activeTab === 'skland'"
         embedded
-        :target="routeTarget"
         :ak-accounts="akAccounts"
         :ef-accounts="efAccounts"
         :accounts-loading="cloudAccountsLoading"

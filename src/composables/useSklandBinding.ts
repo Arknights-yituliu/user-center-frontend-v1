@@ -95,17 +95,6 @@ export function useSklandBinding() {
     select(game, '')
   }
 
-  /**
-   * 保留链接指定的稳定目标，即使本次绑定接口没有返回它；实际读取失败时再由导入结果呈现。
-   */
-  function ensureTarget(target: SklandTarget): void {
-    if (target.game === 'arknights') {
-      if (!akTargets.value.some((item) => item.key === target.key)) akTargets.value.push(target)
-    } else if (!efTargets.value.some((item) => item.key === target.key)) {
-      efTargets.value.push(target)
-    }
-  }
-
   /** 已选中的目标（只含真正选中的，不兜底） */
   function selectedTargets(): Array<AkTarget | EfTarget> {
     return [selectedAk.value, selectedEf.value].filter(
@@ -130,7 +119,6 @@ export function useSklandBinding() {
     clear,
     select,
     resetSelection,
-    ensureTarget,
     selectedTargets,
   }
 }

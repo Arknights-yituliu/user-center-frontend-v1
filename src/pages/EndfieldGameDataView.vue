@@ -119,14 +119,7 @@ void loadAccounts()
           <v-btn
             v-if="loggedIn && selectedAccount"
             variant="text"
-            :to="{
-              path: '/gamedata-import',
-              query: {
-                targetGame: 'endfield',
-                roleId: selectedAccount.roleId,
-                serverId: selectedAccount.serverId,
-              },
-            }"
+            to="/gamedata-import"
           >
             通过森空岛更新
           </v-btn>

@@ -28,7 +28,6 @@ const props = defineProps<{
   errorMessage: string
   accountsLoading: boolean
   accountsError: string
-  linkedTargetKey: string
 }>()
 
 const emit = defineEmits<{
@@ -110,7 +109,6 @@ function isRecommended(
   column: (typeof columns.value)[number],
   destination: ImportDestination,
 ): boolean {
-  if (props.linkedTargetKey === destination.key) return true
   return recommendedDestination(column)?.key === destination.key
 }
 
@@ -118,7 +116,6 @@ function destinationBadge(
   column: (typeof columns.value)[number],
   destination: ImportDestination,
 ): string {
-  if (props.linkedTargetKey === destination.key) return '当前指定'
   if (isRecommended(column, destination)) return '推荐'
   if (isMatching(sourceFor(column), destination)) return '身份匹配'
   return '身份不同'

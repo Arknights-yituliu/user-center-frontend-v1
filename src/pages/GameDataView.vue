@@ -744,10 +744,7 @@ onBeforeUnmount(() => {
             <div class="operator-account-action-options">
               <RouterLink
                 class="operator-account-action operator-account-action-link"
-                :to="{
-                  path: '/gamedata-import',
-                  query: { targetGame: 'arknights', source: activeSource, akUid: activeAkUid },
-                }"
+                to="/gamedata-import"
               >
                 通过森空岛更新
               </RouterLink>

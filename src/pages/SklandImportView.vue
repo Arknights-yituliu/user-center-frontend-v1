@@ -12,16 +12,11 @@ import { useSklandCredential } from '../composables/useSklandCredential'
 import { useSklandBinding } from '../composables/useSklandBinding'
 import { useSklandImport } from '../composables/useSklandImport'
 import { getTclToken } from '../api/user-center/request'
-import arknightsIcon from '../assets/ak.webp'
-import endfieldIcon from '../assets/ef.webp'
 import type { AkAccountVO } from '../api/user-center/ak-account-api'
 import type { EfAccount } from '../api/user-center/ef-account-api'
 import type {
   AkImportDestination,
-  AkTarget,
   EfImportDestination,
-  EfTarget,
-  GameDataImportTarget,
   GameScope,
   ImportDestination,
   ImportSelection,
@@ -39,7 +34,6 @@ import '../assets/css/skland-import.scss'
 const props = withDefaults(
   defineProps<{
     embedded?: boolean
-    target?: GameDataImportTarget | null
     akAccounts?: AkAccountVO[]
     efAccounts?: EfAccount[]
     accountsLoading?: boolean
@@ -47,7 +41,6 @@ const props = withDefaults(
   }>(),
   {
     embedded: false,
-    target: null,
     akAccounts: () => [],
     efAccounts: () => [],
     accountsLoading: false,
@@ -66,7 +59,6 @@ const selectedAkDestinationKey = ref(SKIP_DESTINATION_KEY)
 const selectedEfDestinationKey = ref(SKIP_DESTINATION_KEY)
 const akDestinationTouched = ref(false)
 const efDestinationTouched = ref(false)
-const syntheticLinkSourceKey = ref('')
 
 /* ---------- 绑定与选择 ---------- */
 
@@ -83,7 +75,6 @@ const {
   load: loadBinding,
   clear: clearBinding,
   select: selectTarget,
-  ensureTarget,
 } = bindingState
 
 /* ---------- 执行导入 ---------- */
@@ -129,20 +120,6 @@ const {
   reset: resetCredential,
 } = credentialState
 
-const targetSummary = computed(() => {
-  const target = props.target
-  if (!target) return ''
-  return target.game === 'arknights'
-    ? `明日方舟 · ${target.source === 'manual' ? '手动数据' : '森空岛'} · UID ${target.akUid}`
-    : `终末地 · roleId ${target.roleId} · serverId ${target.serverId}`
-})
-
-const targetIcon = computed(() => {
-  if (props.target?.game === 'arknights') return arknightsIcon
-  if (props.target?.game === 'endfield') return endfieldIcon
-  return ''
-})
-
 function akDestinationKey(source: 'skland' | 'manual', akUid: string): string {
   return `existing:arknights:${source}:${akUid}`
 }
@@ -178,36 +155,6 @@ function efDestinationFromAccount(account: EfAccount): EfImportDestination {
   }
 }
 
-function linkedAkDestination(): AkImportDestination | null {
-  const target = props.target
-  if (!target || target.game !== 'arknights') return null
-  return {
-    game: 'arknights',
-    key: `linked:arknights:${target.source}:${target.akUid}`,
-    kind: 'existing',
-    source: target.source,
-    akUid: target.akUid,
-    nickname: '',
-    serverName: '',
-    channelMasterId: '',
-  }
-}
-
-function linkedEfDestination(): EfImportDestination | null {
-  const target = props.target
-  if (!target || target.game !== 'endfield') return null
-  return {
-    game: 'endfield',
-    key: `linked:endfield:${target.serverId}:${target.roleId}`,
-    kind: 'existing',
-    roleId: target.roleId,
-    serverId: target.serverId,
-    serverType: '',
-    serverName: '',
-    nickname: '',
-  }
-}
-
 function uniqueDestinations<T extends ImportDestination>(destinations: T[]): T[] {
   return Array.from(
     new Map(destinations.map((destination) => [destination.key, destination])).values(),
@@ -216,15 +163,6 @@ function uniqueDestinations<T extends ImportDestination>(destinations: T[]): T[]
 
 const akDestinations = computed<AkImportDestination[]>(() => {
   const destinations = props.akAccounts.map(akDestinationFromAccount)
-  const linked = linkedAkDestination()
-  if (
-    linked &&
-    !destinations.some(
-      (destination) => destination.source === linked.source && destination.akUid === linked.akUid,
-    )
-  ) {
-    destinations.push(linked)
-  }
   const source = selectedAk.value
   if (source) {
     destinations.push({
@@ -243,16 +181,6 @@ const akDestinations = computed<AkImportDestination[]>(() => {
 
 const efDestinations = computed<EfImportDestination[]>(() => {
   const destinations = props.efAccounts.map(efDestinationFromAccount)
-  const linked = linkedEfDestination()
-  if (
-    linked &&
-    !destinations.some(
-      (destination) =>
-        destination.roleId === linked.roleId && destination.serverId === linked.serverId,
-    )
-  ) {
-    destinations.push(linked)
-  }
   const source = selectedEf.value
   if (source) {
     destinations.push({
@@ -267,24 +195,6 @@ const efDestinations = computed<EfImportDestination[]>(() => {
     })
   }
   return uniqueDestinations(destinations)
-})
-
-const linkedTargetKey = computed(() => {
-  const target = props.target
-  if (!target) return ''
-  if (target.game === 'arknights') {
-    return (
-      akDestinations.value.find(
-        (destination) => destination.source === target.source && destination.akUid === target.akUid,
-      )?.key ?? ''
-    )
-  }
-  return (
-    efDestinations.value.find(
-      (destination) =>
-        destination.roleId === target.roleId && destination.serverId === target.serverId,
-    )?.key ?? ''
-  )
 })
 
 function destinationMatchesSource(
@@ -302,12 +212,10 @@ function destinationMatchesSource(
 }
 
 function recommendedDestinationKey(
-  game: GameScope,
   destinations: ImportDestination[],
   source: SklandTarget | null,
 ): string {
   if (!source) return SKIP_DESTINATION_KEY
-  if (props.target?.game === game && linkedTargetKey.value) return linkedTargetKey.value
 
   const matching = destinations.filter((destination) =>
     destinationMatchesSource(source, destination),
@@ -334,7 +242,7 @@ function syncDestinationSelection(game: GameScope): void {
     selectedKey.value === SKIP_DESTINATION_KEY ||
     destinations.some((item) => item.key === selectedKey.value)
   if (touched.value && valid) return
-  selectedKey.value = recommendedDestinationKey(game, destinations, source)
+  selectedKey.value = recommendedDestinationKey(destinations, source)
 }
 
 function onSelectSource(game: GameScope, key: string): void {
@@ -361,115 +269,10 @@ function resetDestinationState(): void {
   selectedEfDestinationKey.value = SKIP_DESTINATION_KEY
   akDestinationTouched.value = false
   efDestinationTouched.value = false
-  syntheticLinkSourceKey.value = ''
 }
 
-/** 链接目标只做预选；来源列表仍以森空岛绑定为准，另一游戏不受影响。 */
 watch(
-  [
-    akTargets,
-    efTargets,
-    () => bindingLoading.value,
-    () => Boolean(credential.value),
-    () => props.target,
-  ],
-  () => {
-    if (!credential.value || bindingLoading.value || !props.target) return
-    const target = props.target
-    if (target.game === 'arknights') {
-      if (target.source === 'manual') {
-        syntheticLinkSourceKey.value = ''
-        return
-      }
-      const found = akTargets.value.find((item) => item.akUid === target.akUid)
-      const source =
-        found ??
-        ({
-          game: 'arknights',
-          key: `arknights:${target.akUid}`,
-          akUid: target.akUid,
-          nickname: '',
-          serverName: '',
-          channelMasterId: '',
-          isDefault: false,
-        } satisfies AkTarget)
-      if (found && syntheticLinkSourceKey.value !== found.key) syntheticLinkSourceKey.value = ''
-      if (!found && syntheticLinkSourceKey.value !== source.key) {
-        syntheticLinkSourceKey.value = source.key
-        ensureTarget(source)
-      }
-      selectTarget('arknights', source.key)
-      return
-    }
-
-    const found = efTargets.value.find(
-      (item) => item.roleId === target.roleId && item.serverId === target.serverId,
-    )
-    const source =
-      found ??
-      ({
-        game: 'endfield',
-        key: `endfield:${target.serverId}:${target.roleId}`,
-        roleId: target.roleId,
-        serverId: target.serverId,
-        nickname: '',
-        serverType: '',
-        serverName: '',
-        isDefault: false,
-      } satisfies EfTarget)
-    if (found && syntheticLinkSourceKey.value !== found.key) syntheticLinkSourceKey.value = ''
-    if (!found && syntheticLinkSourceKey.value !== source.key) {
-      syntheticLinkSourceKey.value = source.key
-      ensureTarget(source)
-    }
-    selectTarget('endfield', source.key)
-  },
-  { immediate: true },
-)
-
-const linkedCloudTargetMissing = computed(() => {
-  const target = props.target
-  if (!target || props.accountsLoading || props.accountsError) return false
-  if (target.game === 'arknights') {
-    return !props.akAccounts.some(
-      (account) => (account.source ?? 'skland') === target.source && account.akUid === target.akUid,
-    )
-  }
-  return !props.efAccounts.some(
-    (account) => account.roleId === target.roleId && account.serverId === target.serverId,
-  )
-})
-
-const linkedTargetSourceMismatch = computed(() => {
-  const target = props.target
-  if (!target || !linkedTargetKey.value) return false
-  if (target.game === 'arknights' && target.source === 'manual') return true
-  const source = target.game === 'arknights' ? selectedAk.value : selectedEf.value
-  const destination =
-    target.game === 'arknights' ? selectedAkDestination.value : selectedEfDestination.value
-  return Boolean(source && destination && !destinationMatchesSource(source, destination))
-})
-
-const targetWarning = computed(() => {
-  const target = props.target
-  if (!target || !credential.value || bindingLoading.value) return ''
-  if (target.game === 'arknights' && target.source === 'manual') {
-    return '当前链接的是明日方舟手动数据账号；森空岛来源仍需单独选择，数据会尝试写入该手动账号。'
-  }
-  if (syntheticLinkSourceKey.value) {
-    return '当前指定的来源账号未出现在本次森空岛绑定列表中，仍可继续；如果森空岛无法读取该账号，结果会在下一步显示。'
-  }
-  if (linkedCloudTargetMissing.value) {
-    return '当前指定的酸橙云目标不在已读取的子账号列表中，仍可继续尝试写入该身份。'
-  }
-  if (linkedTargetSourceMismatch.value) {
-    return '当前森空岛来源与酸橙云写入目标身份不同，这是允许的写入选择，请确认目标账号后继续。'
-  }
-  return ''
-})
-
-watch(
-  [akDestinations, efDestinations, selectedAk, selectedEf, () => props.target],
+  [akDestinations, efDestinations, selectedAk, selectedEf],
   () => {
     syncDestinationSelection('arknights')
     syncDestinationSelection('endfield')
@@ -608,10 +411,6 @@ function restart(): void {
           <div>
             <p class="si-label">STEP 02 / TARGETS</p>
             <h2 id="si-step-binding" class="si-title">选择来源与写入目标。</h2>
-            <p v-if="targetSummary" class="si-target-context">
-              <img v-if="targetIcon" :src="targetIcon" alt="" aria-hidden="true" />
-              <span>当前指定目标：{{ targetSummary }}</span>
-            </p>
           </div>
           <v-btn variant="text" @click="restart">重新获取凭证</v-btn>
         </div>
@@ -629,12 +428,9 @@ function restart(): void {
           :error-message="bindingErrorMessage"
           :accounts-loading="props.accountsLoading"
           :accounts-error="props.accountsError"
-          :linked-target-key="linkedTargetKey"
           @select-source="onSelectSource"
           @select-destination="onSelectDestination"
         />
-
-        <p v-if="targetWarning" class="si-warning" role="status">{{ targetWarning }}</p>
 
         <div class="si-actions">
           <v-btn variant="flat" color="primary" :disabled="!canConfirm" @click="confirmImport">
