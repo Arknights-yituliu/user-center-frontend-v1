@@ -3,6 +3,46 @@ import type { OperatorStaticData } from './operator-table'
 
 export type RosterRow = AkOperatorVO & { owned: 0 | 1; manual: boolean; dirty: boolean }
 
+/** 可编辑的练度字段 */
+export type EditableField =
+  | 'owned'
+  | 'level'
+  | 'evolvePhase'
+  | 'mainSkillLevel'
+  | 'skill1'
+  | 'skill2'
+  | 'skill3'
+  | 'equipX'
+  | 'equipY'
+  | 'equipD'
+  | 'equipA'
+  | 'equipB'
+
+/** 优先展示账号记录的星级，手动存档缺失时取图鉴星级。 */
+export function getRosterRarity(operator: AkOperatorVO, data: OperatorStaticData): number {
+  return operator.rarity || data.operators[operator.id]?.rarity || 0
+}
+
+export function defaultOperatorRecord(id: string, rarity = 0): AkOperatorVO {
+  return {
+    id,
+    recordId: 0,
+    rarity,
+    level: 0,
+    evolvePhase: 0,
+    potentialRank: 0,
+    mainSkillLevel: 1,
+    skill1: 0,
+    skill2: 0,
+    skill3: 0,
+    equipX: 0,
+    equipY: 0,
+    equipD: 0,
+    equipA: 0,
+    equipB: 0,
+  }
+}
+
 /** 按当前来源构建完整图鉴，未出现在已招募列表中的干员补为 owned=0。 */
 export function buildRosterRows(
   operators: AkOperatorVO[],
@@ -19,21 +59,7 @@ export function buildRosterRows(
   return Array.from(ids, (id) => {
     const saved = records.get(id)
     const base: RosterRow = {
-      id,
-      recordId: 0,
-      rarity: staticData.operators[id]?.rarity || 0,
-      level: 0,
-      evolvePhase: 0,
-      potentialRank: 0,
-      mainSkillLevel: 1,
-      skill1: 0,
-      skill2: 0,
-      skill3: 0,
-      equipX: 0,
-      equipY: 0,
-      equipD: 0,
-      equipA: 0,
-      equipB: 0,
+      ...defaultOperatorRecord(id, staticData.operators[id]?.rarity),
       ...saved,
       owned: saved && (saved.owned === undefined || saved.owned === 1) ? 1 : 0,
       manual,

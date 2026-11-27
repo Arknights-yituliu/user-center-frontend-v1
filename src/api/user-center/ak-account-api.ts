@@ -174,17 +174,21 @@ export function getAkOperators(akUid: string): Promise<TclResponse<AkOperatorLis
   })
 }
 
-/**
- * 读取当前用户的手动修改版干员数据（GET /user/ak-accounts/operators?source=manual）
- * 手动版是按用户归属的个人副本，与具体游戏账号无关；`source=manual` 时 akUid 必须等于
- * 当前用户中心 UID（后端强校验）。只返回 owned=1 的记录，没有数据时 items 为空数组。
- * @param tclUid 当前登录用户的用户中心 UID
- * @returns 手动版干员记录
- */
-export function getManualOperators(tclUid: string): Promise<TclResponse<AkOperatorListVO>> {
+/** 创建当前用户的个人存档。未指定 origin 时服务端使用 manual。 */
+export function createAkProfile(profileUid: string): Promise<TclResponse<void>> {
+  return tclRequest<void>({
+    method: 'POST',
+    url: '/user/ak-accounts/profiles',
+    data: { profileUid },
+    token: getTclToken(),
+  })
+}
+
+/** 按完整存档 UID 读取手动版干员数据。 */
+export function getManualOperators(profileUid: string): Promise<TclResponse<AkOperatorListVO>> {
   return tclRequest<AkOperatorListVO>({
     method: 'GET',
-    url: `/user/ak-accounts/operators?akUid=${encodeURIComponent(tclUid)}&source=manual`,
+    url: `/user/ak-accounts/operators?akUid=${encodeURIComponent(profileUid)}&source=manual`,
     token: getTclToken(),
   })
 }
@@ -197,12 +201,13 @@ export function getManualOperators(tclUid: string): Promise<TclResponse<AkOperat
  * @returns 新增 / 更新 / 未变化 的记录数
  */
 export function saveManualOperators(
+  profileUid: string,
   operators: AkOperatorSaveItem[],
 ): Promise<TclResponse<AkOperatorSaveResultVO>> {
   return tclRequest<AkOperatorSaveResultVO>({
     method: 'POST',
     url: '/user/ak-accounts/manual-operators/save',
-    data: { operators },
+    data: { profileUid, operators },
     token: getTclToken(),
   })
 }
