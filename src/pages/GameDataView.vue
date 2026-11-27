@@ -42,6 +42,7 @@ import { maskTokenMiddle } from '../utils/token-display'
 
 /** 每页展示的干员行数，保持单页渲染量可控。 */
 const PAGE_SIZE = 50
+const ACCOUNT_NOTE_MAX_LENGTH = 12
 
 const accounts = ref<AkAccountVO[]>([])
 const isLoadingAccounts = ref(false)
@@ -53,6 +54,7 @@ const deleteAccountDialog = ref(false)
 const createProfileDialog = ref(false)
 const isCreatingProfile = ref(false)
 const profileSuffix = ref('')
+const profileNote = ref('')
 const profileUid = computed(() => `${getTclUid()}_${profileSuffix.value}`)
 const profileSuffixError = computed(() => {
   const suffix = profileSuffix.value
@@ -106,7 +108,7 @@ const activeAccountName = computed(() =>
   activeAccount.value ? accountDisplayName(activeAccount.value) : '',
 )
 const activeAccountRemark = computed(() =>
-  activeAccount.value ? accountNotes.value[accountKey(activeAccount.value)] || '' : '',
+  activeAccount.value ? accountRemark(activeAccount.value) : '',
 )
 const activeReadToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.read))
 const activeWriteToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.write))
@@ -230,8 +232,8 @@ function accountChannelName(account: Pick<AkAccountVO, 'channelName'>): string {
   return account.channelName?.trim() || ''
 }
 
-function accountRemark(account: Pick<AkAccountVO, 'akUid' | 'source'>): string {
-  return accountNotes.value[accountKey(account)] || ''
+function accountRemark(account: AkAccountVO): string {
+  return accountNotes.value[accountKey(account)] ?? account.note ?? ''
 }
 
 function toggleImportMethodMenu(): void {
@@ -249,6 +251,7 @@ function openCreateProfile(): void {
     return
   }
   profileSuffix.value = ''
+  profileNote.value = ''
   createProfileDialog.value = true
 }
 
@@ -257,12 +260,12 @@ async function submitCreateProfile(): Promise<void> {
   const uid = profileUid.value
   isCreatingProfile.value = true
   try {
-    await createAkProfile(uid)
+    await createAkProfile(uid, 'manual', profileNote.value || undefined)
     createProfileDialog.value = false
     createMessage({ text: '子账号已创建', type: 'success' })
     await loadAccounts(uid)
   } catch {
-    // 创建失败时保留后缀，请求层已展示后端错误。
+    // 创建失败时保留表单内容，请求层已展示后端错误。
   } finally {
     isCreatingProfile.value = false
   }
@@ -744,7 +747,7 @@ onBeforeUnmount(() => {
                 v-model="accountNoteDraft"
                 class="operator-account-note-input"
                 type="text"
-                maxlength="12"
+                :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
                 aria-label="子账号备注"
               />
               <button class="operator-account-action" type="button" @click="confirmAccountNoteEdit">
@@ -784,6 +787,12 @@ onBeforeUnmount(() => {
               persistent-hint
               :disabled="isCreatingProfile"
               autofocus
+            />
+            <v-text-field
+              v-model="profileNote"
+              label="子账号备注（选填）"
+              :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
+              :disabled="isCreatingProfile"
             />
           </v-card-text>
           <v-card-actions>

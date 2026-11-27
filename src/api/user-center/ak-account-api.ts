@@ -18,6 +18,8 @@ export interface AkAccountVO {
   channelName?: string | null
   /** 数据来源；旧接口未提供时视为森空岛自动导入 */
   source?: 'skland' | 'manual'
+  /** 个人存档备注 */
+  note?: string | null
   /** 是否为用户设置的默认数据来源 */
   defaultFlag?: boolean
   /** 绑定关系创建时间（首次导入该账号数据时） */
@@ -176,12 +178,16 @@ export function getAkOperators(akUid: string): Promise<TclResponse<AkOperatorLis
   })
 }
 
-/** 创建当前用户的个人存档。未指定 origin 时服务端使用 manual。 */
-export function createAkProfile(profileUid: string): Promise<TclResponse<void>> {
+/** 创建当前用户的个人存档，source 默认为 manual。 */
+export function createAkProfile(
+  profileUid: string,
+  source = 'manual',
+  note?: string,
+): Promise<TclResponse<void>> {
   return tclRequest<void>({
     method: 'POST',
     url: '/user/ak-accounts/profiles',
-    data: { profileUid },
+    data: { profileUid, source, note },
     token: getTclToken(),
   })
 }
