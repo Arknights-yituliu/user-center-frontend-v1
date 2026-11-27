@@ -1,0 +1,650 @@
+﻿[
+  {
+    "id": "char_103_angel",
+    "name": "能天使",
+    "elite": 2,
+    "level": 90,
+    "own": true,
+    "potential": 3,
+    "rarity": 6
+  },
+  {
+    "id": "char_002_amiya",
+    "name": "阿米娅",
+    "elite": 2,
+    "level": 60,
+    "own": true,
+    "potential": 6,
+    "rarity": 5
+  },
+  {
+    "id": "char_124_kroos",
+    "name": "克洛丝",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 3
+  },
+  {
+    "id": "char_2024_chyue",
+    "name": "重岳",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 6
+  },
+  {
+    "id": "char_285_medic2",
+    "name": "Lancet-2",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 1
+  },
+  {
+    "id": "char_286_cast3",
+    "name": "Castle-3",
+    "elite": 0,
+    "level": 15,
+    "own": true,
+    "potential": 2,
+    "rarity": 1
+  },
+  {
+    "id": "char_4220_kormr",
+    "name": "虎狼丸",
+    "elite": 0,
+    "level": 30,
+    "own": true,
+    "potential": 3,
+    "rarity": 1
+  },
+  {
+    "id": "char_376_therex",
+    "name": "THRM-EX",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 1
+  },
+  {
+    "id": "char_502_nblade",
+    "name": "夜刀",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 2
+  },
+  {
+    "id": "char_500_noirc",
+    "name": "黑角",
+    "elite": 0,
+    "level": 15,
+    "own": true,
+    "potential": 2,
+    "rarity": 2
+  },
+  {
+    "id": "char_503_rang",
+    "name": "巡林者",
+    "elite": 0,
+    "level": 30,
+    "own": true,
+    "potential": 3,
+    "rarity": 2
+  },
+  {
+    "id": "char_501_durin",
+    "name": "杜林",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 2
+  },
+  {
+    "id": "char_123_fang",
+    "name": "芬",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 3
+  },
+  {
+    "id": "char_240_wyvern",
+    "name": "香草",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 2,
+    "rarity": 3
+  },
+  {
+    "id": "char_192_falco",
+    "name": "翎羽",
+    "elite": 0,
+    "level": 20,
+    "own": true,
+    "potential": 3,
+    "rarity": 3
+  },
+  {
+    "id": "char_208_melan",
+    "name": "玫兰莎",
+    "elite": 1,
+    "level": 28,
+    "own": true,
+    "potential": 4,
+    "rarity": 3
+  },
+  {
+    "id": "char_281_popka",
+    "name": "泡普卡",
+    "elite": 0,
+    "level": 40,
+    "own": true,
+    "potential": 5,
+    "rarity": 3
+  },
+  {
+    "id": "char_209_ardign",
+    "name": "卡缇",
+    "elite": 1,
+    "level": 55,
+    "own": true,
+    "potential": 6,
+    "rarity": 3
+  },
+  {
+    "id": "char_122_beagle",
+    "name": "米格鲁",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 3
+  },
+  {
+    "id": "char_284_spot",
+    "name": "斑点",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 2,
+    "rarity": 3
+  },
+  {
+    "id": "char_211_adnach",
+    "name": "安德切尔",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 3
+  },
+  {
+    "id": "char_141_nights",
+    "name": "夜烟",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 4
+  },
+  {
+    "id": "char_109_fmout",
+    "name": "远山",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 2,
+    "rarity": 4
+  },
+  {
+    "id": "char_253_greyy",
+    "name": "格雷伊",
+    "elite": 2,
+    "level": 1,
+    "own": true,
+    "potential": 3,
+    "rarity": 4
+  },
+  {
+    "id": "char_4051_akkord",
+    "name": "协律",
+    "elite": 0,
+    "level": 23,
+    "own": true,
+    "potential": 4,
+    "rarity": 4
+  },
+  {
+    "id": "char_328_cammou",
+    "name": "卡达",
+    "elite": 1,
+    "level": 30,
+    "own": true,
+    "potential": 5,
+    "rarity": 4
+  },
+  {
+    "id": "char_469_indigo",
+    "name": "深靛",
+    "elite": 2,
+    "level": 35,
+    "own": true,
+    "potential": 6,
+    "rarity": 4
+  },
+  {
+    "id": "char_4004_pudd",
+    "name": "布丁",
+    "elite": 0,
+    "level": 45,
+    "own": true,
+    "potential": 1,
+    "rarity": 4
+  },
+  {
+    "id": "char_235_jesica",
+    "name": "杰西卡",
+    "elite": 1,
+    "level": 60,
+    "own": true,
+    "potential": 2,
+    "rarity": 4
+  },
+  {
+    "id": "char_126_shotst",
+    "name": "流星",
+    "elite": 2,
+    "level": 70,
+    "own": true,
+    "potential": 3,
+    "rarity": 4
+  },
+  {
+    "id": "char_190_clour",
+    "name": "红云",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 4,
+    "rarity": 4
+  },
+  {
+    "id": "char_133_mm",
+    "name": "梅",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 5,
+    "rarity": 4
+  },
+  {
+    "id": "char_118_yuki",
+    "name": "白雪",
+    "elite": 2,
+    "level": 1,
+    "own": true,
+    "potential": 6,
+    "rarity": 4
+  },
+  {
+    "id": "char_440_pinecn",
+    "name": "松果",
+    "elite": 0,
+    "level": 23,
+    "own": true,
+    "potential": 1,
+    "rarity": 4
+  },
+  {
+    "id": "char_302_glaze",
+    "name": "安比尔",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 4
+  },
+  {
+    "id": "char_128_plosis",
+    "name": "白面鸮",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 5
+  },
+  {
+    "id": "char_275_breeze",
+    "name": "微风",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 2,
+    "rarity": 5
+  },
+  {
+    "id": "char_4163_rosesa",
+    "name": "瑰盐",
+    "elite": 2,
+    "level": 1,
+    "own": true,
+    "potential": 3,
+    "rarity": 5
+  },
+  {
+    "id": "char_115_headbr",
+    "name": "凛冬",
+    "elite": 0,
+    "level": 25,
+    "own": true,
+    "potential": 4,
+    "rarity": 5
+  },
+  {
+    "id": "char_102_texas",
+    "name": "德克萨斯",
+    "elite": 1,
+    "level": 35,
+    "own": true,
+    "potential": 5,
+    "rarity": 5
+  },
+  {
+    "id": "char_349_chiave",
+    "name": "贾维",
+    "elite": 2,
+    "level": 40,
+    "own": true,
+    "potential": 6,
+    "rarity": 5
+  },
+  {
+    "id": "char_488_buildr",
+    "name": "青枳",
+    "elite": 0,
+    "level": 50,
+    "own": true,
+    "potential": 1,
+    "rarity": 5
+  },
+  {
+    "id": "char_4023_rfalcn",
+    "name": "红隼",
+    "elite": 1,
+    "level": 70,
+    "own": true,
+    "potential": 2,
+    "rarity": 5
+  },
+  {
+    "id": "char_4199_makiri",
+    "name": "松桐",
+    "elite": 2,
+    "level": 80,
+    "own": true,
+    "potential": 3,
+    "rarity": 5
+  },
+  {
+    "id": "char_261_sddrag",
+    "name": "苇草",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 4,
+    "rarity": 5
+  },
+  {
+    "id": "char_496_wildmn",
+    "name": "野鬃",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 5,
+    "rarity": 5
+  },
+  {
+    "id": "char_1036_fang2",
+    "name": "历阵锐枪芬",
+    "elite": 2,
+    "level": 1,
+    "own": true,
+    "potential": 6,
+    "rarity": 5
+  },
+  {
+    "id": "char_401_elysm",
+    "name": "极境",
+    "elite": 0,
+    "level": 25,
+    "own": true,
+    "potential": 1,
+    "rarity": 5
+  },
+  {
+    "id": "char_4119_wanqin",
+    "name": "万顷",
+    "elite": 1,
+    "level": 35,
+    "own": true,
+    "potential": 2,
+    "rarity": 5
+  },
+  {
+    "id": "char_4237_jcinta",
+    "name": "嘉辛塔",
+    "elite": 2,
+    "level": 40,
+    "own": true,
+    "potential": 3,
+    "rarity": 5
+  },
+  {
+    "id": "char_476_blkngt",
+    "name": "夜半",
+    "elite": 0,
+    "level": 50,
+    "own": true,
+    "potential": 4,
+    "rarity": 5
+  },
+  {
+    "id": "char_4147_mitm",
+    "name": "渡桥",
+    "elite": 1,
+    "level": 70,
+    "own": true,
+    "potential": 5,
+    "rarity": 5
+  },
+  {
+    "id": "char_497_ctable",
+    "name": "晓歌",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 5
+  },
+  {
+    "id": "char_4017_puzzle",
+    "name": "谜图",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 5
+  },
+  {
+    "id": "char_4244_tocka",
+    "name": "冻河",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 1,
+    "rarity": 6
+  },
+  {
+    "id": "char_332_archet",
+    "name": "空弦",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 2,
+    "rarity": 6
+  },
+  {
+    "id": "char_456_ash",
+    "name": "灰烬",
+    "elite": 2,
+    "level": 1,
+    "own": true,
+    "potential": 3,
+    "rarity": 6
+  },
+  {
+    "id": "char_340_shwaz",
+    "name": "黑",
+    "elite": 0,
+    "level": 25,
+    "own": true,
+    "potential": 4,
+    "rarity": 6
+  },
+  {
+    "id": "char_4055_bgsnow",
+    "name": "鸿雪",
+    "elite": 1,
+    "level": 40,
+    "own": true,
+    "potential": 5,
+    "rarity": 6
+  },
+  {
+    "id": "char_1048_orchd2",
+    "name": "焰狐龙梓兰",
+    "elite": 2,
+    "level": 45,
+    "own": true,
+    "potential": 6,
+    "rarity": 6
+  },
+  {
+    "id": "char_430_fartth",
+    "name": "远牙",
+    "elite": 0,
+    "level": 50,
+    "own": true,
+    "potential": 1,
+    "rarity": 6
+  },
+  {
+    "id": "char_4193_lemuen",
+    "name": "蕾缪安",
+    "elite": 1,
+    "level": 80,
+    "own": true,
+    "potential": 2,
+    "rarity": 6
+  },
+  {
+    "id": "char_113_cqbw",
+    "name": "W",
+    "elite": 2,
+    "level": 90,
+    "own": true,
+    "potential": 3,
+    "rarity": 6
+  },
+  {
+    "id": "char_300_phenxi",
+    "name": "菲亚梅塔",
+    "elite": 0,
+    "level": 1,
+    "own": true,
+    "potential": 4,
+    "rarity": 6
+  },
+  {
+    "id": "char_197_poca",
+    "name": "早露",
+    "elite": 1,
+    "level": 1,
+    "own": true,
+    "potential": 5,
+    "rarity": 6
+  },
+  {
+    "id": "char_2012_typhon",
+    "name": "提丰",
+    "elite": 2,
+    "level": 1,
+    "own": true,
+    "potential": 6,
+    "rarity": 6
+  },
+  {
+    "id": "char_391_rosmon",
+    "name": "迷迭香",
+    "elite": 0,
+    "level": 25,
+    "own": true,
+    "potential": 1,
+    "rarity": 6
+  },
+  {
+    "id": "char_1035_wisdel",
+    "name": "维什戴尔",
+    "elite": 1,
+    "level": 40,
+    "own": true,
+    "potential": 2,
+    "rarity": 6
+  },
+  {
+    "id": "char_1013_chen2",
+    "name": "假日威龙陈",
+    "elite": 2,
+    "level": 45,
+    "own": true,
+    "potential": 3,
+    "rarity": 6
+  },
+  {
+    "id": "char_4117_ray",
+    "name": "莱伊",
+    "elite": 0,
+    "level": 50,
+    "own": true,
+    "potential": 4,
+    "rarity": 6
+  },
+  {
+    "id": "char_4138_narant",
+    "name": "娜仁图亚",
+    "elite": 1,
+    "level": 80,
+    "own": true,
+    "potential": 5,
+    "rarity": 6
+  },
+  {
+    "id": "char_112_siege",
+    "name": "推进之王",
+    "elite": 0,
+    "level": 0,
+    "own": false,
+    "potential": 0,
+    "rarity": 6
+  }
+]
