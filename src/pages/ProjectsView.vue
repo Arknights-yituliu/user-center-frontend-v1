@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
-import { getTclToken, getTclUid } from '../api/user-center/request'
+import { getTclToken } from '../api/user-center/request'
 import {
   issuePat,
   listPats,
@@ -53,6 +53,8 @@ type CommonAccount = {
   icon: string
   title: string
   subtitle: string
+  nickName?: string
+  channelName?: string
   /** PAT payload 绑定的游戏账号 UID，用来把后端令牌认领回卡片 */
   gameUid: string
   /** 终末地服务器 ID，与角色 UID 一起定位账号 */
@@ -259,14 +261,12 @@ function coversScope(recordScope: string, scopeCode: string): boolean {
 /**
  * 组装账号卡片（不含令牌）：令牌由 PAT 列表反查，这里只负责「有哪些账号」
  *
- * 手动上传的数据没有游戏账号，后端以用户中心 UID 作为 akUid；PAT 的 payload 也按这个
- * 口径写入 `game_uid`，否则读不到手动版数据。
+ * 个人存档的 akUid 即完整存档 UID，也是令牌绑定的 game_uid。
  */
 function buildAccounts(akAccounts: AkAccountVO[], efAccounts: EfAccount[]): CommonAccount[] {
   const arknightsProject = commonDataProjects.find((project) => project.id === 'arknights')
   const endfieldProject = commonDataProjects.find((project) => project.id === 'endfield')
   if (!arknightsProject || !endfieldProject) return []
-  const tclUid = getTclUid()
 
   return [
     ...akAccounts.map((account) => {
@@ -275,10 +275,11 @@ function buildAccounts(akAccounts: AkAccountVO[], efAccounts: EfAccount[]): Comm
         id: `arknights:${source}:${account.akUid}`,
         project: arknightsProject,
         icon: arknightsIcon,
-        // 卡片主标题只放 UID，来源信息交给副标题，避免拼出 SKD_AK-xxx 这种难认的标识
         title: account.akUid,
+        nickName: account.nickName?.trim(),
+        channelName: account.channelName?.trim(),
         subtitle: source === 'manual' ? '手动数据维护' : '森空岛数据同步',
-        gameUid: source === 'manual' ? tclUid : account.akUid,
+        gameUid: account.akUid,
         source,
         tokenConnections: [],
       }
@@ -503,21 +504,30 @@ onMounted(() => {
           v-for="account in accountCards"
           :key="account.id"
           class="project-card project-card-token project-card-common"
+          :class="{ 'project-card-arknights': account.project.id === 'arknights' }"
         >
           <div class="project-sidebar">
             <div class="project-info">
               <div class="project-identity">
-                <div class="project-icon">
-                  <img
-                    class="project-icon-image"
-                    :src="account.icon"
-                    alt=""
-                    width="56"
-                    height="56"
-                    aria-hidden="true"
-                  />
+                <div class="project-game">
+                  <div class="project-icon">
+                    <img
+                      class="project-icon-image"
+                      :src="account.icon"
+                      alt=""
+                      width="56"
+                      height="56"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <span v-if="account.project.id === 'arknights'">{{ account.project.name }}</span>
                 </div>
-                <div class="project-identity-copy" :style="projectNameStyle(account.title)">
+                <div v-if="account.project.id === 'arknights'" class="arknights-account-heading">
+                  <h2>UID {{ account.title }}<template v-if="account.channelName"> · {{ account.channelName }}</template></h2>
+                  <span>{{ account.nickName || 'no data' }}</span>
+                  <span>{{ account.subtitle }}</span>
+                </div>
+                <div v-else class="project-identity-copy" :style="projectNameStyle(account.title)">
                   <p>
                     {{ account.project.name }} · UID
                   </p>
@@ -1137,6 +1147,40 @@ onMounted(() => {
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.project-card-arknights .project-sidebar {
+  grid-template-rows: auto 1fr;
+  height: auto;
+}
+
+.project-card-arknights .project-info {
+  height: auto;
+}
+
+.project-game {
+  display: grid;
+  flex-shrink: 0;
+  justify-items: center;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.arknights-account-heading {
+  display: grid;
+  align-self: center;
+  min-width: 0;
+  gap: 3px;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.arknights-account-heading h2 {
+  font-size: inherit;
+  line-height: inherit;
+  white-space: normal;
 }
 
 .project-content {
