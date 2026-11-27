@@ -57,10 +57,10 @@ const profileUid = computed(() => `${getTclUid()}_${profileSuffix.value}`)
 const profileSuffixError = computed(() => {
   const suffix = profileSuffix.value
   if (!suffix) return '请输入子账号后缀'
-  if (suffix !== suffix.trim() || /[_\p{Cc}\p{Cf}\p{Cs}\p{Cn}\p{Zl}\p{Zp}]/u.test(suffix)) {
-    return '后缀不能包含下划线、控制字符或首尾空白'
+  if (suffix.length !== 1 || /[^0-9]/.test(suffix)) {
+    return '后缀须为一位半角数字（0–9）'
   }
-  return [...profileUid.value].length > 32 ? '完整子账号 UID 最多 32 个字符' : ''
+  return profileUid.value.length > 32 ? '完整子账号 UID 最多 32 个字符' : ''
 })
 const manualProfileUids = computed(() =>
   accounts.value.filter((account) => account.source === 'manual').map((account) => account.akUid),
@@ -777,8 +777,10 @@ onBeforeUnmount(() => {
               v-model="profileSuffix"
               label="子账号后缀"
               :prefix="`${getTclUid()}_`"
+              inputmode="numeric"
+              maxlength="1"
               :error-messages="profileSuffix ? profileSuffixError : ''"
-              hint="完整 UID 最多 32 个字符，后缀可使用中文。"
+              hint="请输入一位半角数字（0–9）。"
               persistent-hint
               :disabled="isCreatingProfile"
               autofocus
