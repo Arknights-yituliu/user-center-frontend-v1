@@ -5,12 +5,22 @@ import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import AkOperatorPreview from '../components/AkOperatorPreview.vue'
 import SklandImportView from './SklandImportView.vue'
 import arknightsIcon from '../assets/ak.webp'
-import { listAkAccounts, type AkAccountVO } from '../api/user-center/ak-account-api'
+import {
+  createAkProfile,
+  listAkAccounts,
+  saveAkOperators,
+  type AkAccountVO,
+  type AkOperatorVO,
+} from '../api/user-center/ak-account-api'
 import { listEfAccounts, type EfAccount } from '../api/user-center/ef-account-api'
+import { getTclToken, getTclUid } from '../api/user-center/request'
 import type { ArknightsImportTarget } from '../types/skland-import'
 import { parseMaaOperBox } from '../utils/maa-operbox'
+import { createMessage } from '../utils/message'
+import { toOperatorSaveItem } from '../utils/operator-roster'
 
 type GameDataImportTabId = 'skland' | 'json' | 'third-party'
+type UploadMode = 'overwrite' | 'save-as'
 
 interface GameDataImportTab {
   id: GameDataImportTabId
@@ -35,8 +45,10 @@ const cloudAccountsError = ref('')
 const akAccountsUnavailable = ref(false)
 const fileError = ref('')
 const isReadingJsonFile = ref(false)
-const previewRequested = ref(false)
-const isUploading = ref(false)
+const uploadMode = ref<UploadMode | null>(null)
+const isUploading = computed(() => uploadMode.value !== null)
+const previewRevision = ref(0)
+const pendingSaveAsUid = ref('')
 
 function isTabId(value: unknown): value is GameDataImportTabId {
   return tabs.some((tab) => tab.id === value)
@@ -82,20 +94,15 @@ const routeAccountKey = computed(() => {
 const selectedJsonKey = ref('')
 watch(
   [routeAccountKey, jsonAccountOptions],
-  ([key, options]) => {
+  ([routeKey, options], [previousRouteKey, previousOptions]) => {
+    const key =
+      routeKey !== previousRouteKey || !previousOptions?.length ? routeKey : selectedJsonKey.value
     selectedJsonKey.value = options.some((option) => option.key === key) ? key : ''
   },
   { immediate: true },
 )
 const selectedAccount = computed(() =>
   jsonAccountOptions.value.find((option) => option.key === selectedJsonKey.value),
-)
-const defaultAccount = computed(() => {
-  const index = akAccounts.value.findIndex((account) => account.defaultFlag)
-  return jsonAccountOptions.value[Math.max(index, 0)]
-})
-const additionalAccount = computed(() =>
-  selectedAccount.value?.key === defaultAccount.value?.key ? undefined : selectedAccount.value,
 )
 const maaInput = computed(() => {
   if (!jsonContent.value.trim()) return { error: '', operators: null }
@@ -109,7 +116,6 @@ const maaInput = computed(() => {
   }
 })
 watch(jsonContent, () => {
-  previewRequested.value = false
   fileError.value = ''
 })
 const previewImport = computed(() => {
@@ -119,7 +125,7 @@ const previewImport = computed(() => {
     (cloudAccountsLoading.value && routeAccountKey.value)
   )
     return null
-  return !additionalAccount.value || previewRequested.value ? maaInput.value.operators : null
+  return maaInput.value.operators
 })
 
 const activeTab = computed<GameDataImportTabId>(() => {
@@ -161,6 +167,84 @@ async function handleJsonFileChange(event: Event): Promise<void> {
   } finally {
     isReadingJsonFile.value = false
     input.value = ''
+  }
+}
+
+async function prepareSaveAsProfile(): Promise<AkAccountVO | undefined> {
+  const uid = getTclUid()
+  if (!getTclToken() || !/^[1-9][0-9]*$/.test(uid)) {
+    createMessage({ text: '请先登录酸橙云账号', type: 'error' })
+    return
+  }
+
+  // 以最新账号列表为准，第三方个人存档也占用同一组数字后缀。
+  const { data: accounts } = await listAkAccounts()
+  akAccounts.value = accounts ?? []
+  const profiles = akAccounts.value.filter((account) => account.source !== 'skland')
+  const pending = profiles.find(
+    (account) => account.akUid === pendingSaveAsUid.value && account.akUid.startsWith(`${uid}_`),
+  )
+  if (pending) return pending
+
+  pendingSaveAsUid.value = ''
+  const used = new Set(profiles.map((profile) => profile.akUid))
+  const subaccountUid = Array.from({ length: 10 }, (_, suffix) => `${uid}_${suffix}`).find(
+    (candidate) => !used.has(candidate),
+  )
+  if (!subaccountUid) {
+    createMessage({ text: '0–9 的存档位均已占用，请删除一个存档后再试。', type: 'error' })
+    return
+  }
+
+  const { data: created } = await createAkProfile(subaccountUid)
+  if (created.subaccountUid !== subaccountUid || created.source !== 'custom') {
+    createMessage({ text: '该存档位已被占用，请重新另存为。', type: 'error' })
+    return
+  }
+  pendingSaveAsUid.value = created.subaccountUid
+  const { data: refreshed } = await listAkAccounts()
+  akAccounts.value = refreshed ?? []
+  const profile = akAccounts.value.find(
+    (account) => account.akUid === created.subaccountUid && account.source !== 'skland',
+  )
+  if (!profile) {
+    createMessage({ text: '存档已创建，暂未读取到新存档，请重试上传。', type: 'error' })
+  }
+  return profile
+}
+
+async function uploadOperators(mode: UploadMode, rows: AkOperatorVO[]): Promise<void> {
+  if (isUploading.value || cloudAccountsLoading.value || !rows.length) return
+  const operators = rows.map(toOperatorSaveItem)
+  uploadMode.value = mode
+  try {
+    const destination =
+      mode === 'overwrite' ? selectedAccount.value?.target : await prepareSaveAsProfile()
+    if (!destination) return
+
+    const { akUid, source } = destination
+    const { data } = await saveAkOperators(
+      source === 'skland'
+        ? { source: 'skland', playerInfo: { akUid }, operators }
+        : { source: 'custom', subaccountInfo: { subaccountUid: akUid }, operators },
+    )
+    if (source !== 'skland' && akUid === pendingSaveAsUid.value) pendingSaveAsUid.value = ''
+    if (mode === 'save-as') selectedJsonKey.value = `${source}:${akUid}`
+    previewRevision.value += 1
+    const { createdCount, updatedCount, unchangedCount } = data
+    createMessage({
+      text: `已上传到存档 ${akUid}，新增 ${createdCount}、更新 ${updatedCount}、未变化 ${unchangedCount}`,
+      type: 'success',
+    })
+  } catch {
+    if (mode === 'save-as' && pendingSaveAsUid.value) {
+      createMessage({
+        text: `存档 ${pendingSaveAsUid.value} 已创建，再次点击「另存为新存档」可重试上传。`,
+        type: 'info',
+      })
+    }
+  } finally {
+    uploadMode.value = null
   }
 }
 
@@ -264,11 +348,15 @@ void loadCloudAccounts()
           >
             <option value="">请选择存档</option>
             <option v-for="option in jsonAccountOptions" :key="option.key" :value="option.key">
-              {{ option.label }}{{ option.key === defaultAccount?.key ? '（默认底稿）' : '' }}
+              {{ option.label }}
             </option>
           </select>
           <div id="json-target-hint" class="gamedata-import-json-status">
-            必须选择一个存档！选择存档后，会与maa json的干员练度进行合并，以二者最高练度为准。上传时将更新选择的存档。
+            <span>
+              1、可选择存档更新或者新建存档
+              <br />
+              2、选择存档后再导入MAA JSON会进行合并，各练度字段取较高值
+            </span>
           </div>
         </section>
 
@@ -280,15 +368,6 @@ void loadCloudAccounts()
             @click="openJsonFilePicker"
           >
             选择 MAA JSON 文件
-          </button>
-          <button
-            v-if="additionalAccount"
-            type="button"
-            class="gamedata-import-json-button gamedata-import-json-button-secondary"
-            :disabled="isUploading || isReadingJsonFile || !maaInput.operators || !!fileError"
-            @click="previewRequested = true"
-          >
-            生成合并预览
           </button>
         </div>
 
@@ -309,23 +388,19 @@ void loadCloudAccounts()
           <span v-if="fileError || maaInput.error">{{ fileError || maaInput.error }}</span>
           <span v-else-if="maaInput.operators">
             识别到 {{ maaInput.operators.length }} 条已拥有干员记录。
-            {{
-              defaultAccount
-                ? '以默认存档为底稿，先合并所选存档，再合并 MAA 练度，各字段取较高值。'
-                : '没有默认账号记录时，从 MAA 生成练度，缺失字段使用默认值。'
-            }}
+            与所选存档重复的干员，各练度字段取较高值。
           </span>
           <span v-else>等待选择或粘贴 MAA 干员识别 JSON。</span>
         </div>
 
         <AkOperatorPreview
-          v-if="defaultAccount || previewImport"
-          :key="JSON.stringify([defaultAccount?.key, additionalAccount?.key])"
-          :baseline="defaultAccount?.target"
-          :target="additionalAccount?.target"
+          :key="JSON.stringify([selectedAccount?.key, previewRevision])"
           :destination="selectedAccount?.target"
           :imported="previewImport"
-          @uploading="isUploading = $event"
+          :upload-mode="uploadMode"
+          :accounts-loading="cloudAccountsLoading"
+          @overwrite="uploadOperators('overwrite', $event)"
+          @save-as="uploadOperators('save-as', $event)"
         />
       </div>
 
@@ -441,16 +516,6 @@ void loadCloudAccounts()
 .gamedata-import-json-button:hover {
   background: var(--site-ink);
   border-color: var(--site-ink);
-}
-
-.gamedata-import-json-button-secondary {
-  background: var(--site-surface);
-  color: var(--site-accent);
-}
-
-.gamedata-import-json-button-secondary:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
 }
 
 .gamedata-import-json-editor {

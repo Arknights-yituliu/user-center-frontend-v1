@@ -80,38 +80,6 @@ export function parseMaaOperBox(content: string): MaaOperator[] {
 const skillFields = ['skill1', 'skill2', 'skill3'] as const
 const moduleSlots = ['X', 'Y', 'D', 'A', 'B'] as const
 
-const progressFields = [
-  'rarity',
-  'level',
-  'evolvePhase',
-  'potentialRank',
-  'mainSkillLevel',
-  ...skillFields,
-  'equipX',
-  'equipY',
-  'equipD',
-  'equipA',
-  'equipB',
-] as const
-
-/** 以默认账号为底稿，逐字段合并所选子账号的练度。 */
-export function mergeAccountOperators(baseline: AkOperatorVO[], additional: AkOperatorVO[]) {
-  const records = new Map(baseline.map((row) => [row.id, row]))
-  for (const source of additional) {
-    const before = records.get(source.id)
-    if (!before) {
-      records.set(source.id, { ...source, recordId: 0 })
-      continue
-    }
-    const row = { ...before, owned: Math.max(before.owned ?? 1, source.owned ?? 1) }
-    for (const field of progressFields) {
-      row[field] = Math.max(before[field], source[field])
-    }
-    records.set(row.id, row)
-  }
-  return [...records.values()]
-}
-
 /** 缺失的字段不参与比较。云端独有的记录保留，MAA 独有的记录从项目默认值开始。 */
 export function mergeMaaOperators(
   cloud: AkOperatorVO[],

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
 
 function load(name, imports = {}) {
@@ -15,7 +16,7 @@ function load(name, imports = {}) {
 }
 
 const roster = load('operator-roster')
-const { parseMaaOperBox, mergeMaaOperators, mergeAccountOperators } = load('maa-operbox', {
+const { parseMaaOperBox, mergeMaaOperators } = load('maa-operbox', {
   './operator-roster': roster,
 })
 const operators = JSON.parse(
@@ -117,48 +118,146 @@ test('invalid JSON and malformed records do not produce partial previews', () =>
   assert.equal(merge([]).operators.length, 0)
 })
 
-test('additional account and MAA layer onto the default account and retain all operators', () => {
-  const row = (id, values) =>
-    Object.freeze({ ...roster.defaultOperatorRecord(id), owned: 1, ...values })
-  const baseline = [
-    row(angel, { rarity: 6, recordId: 1, level: 60, mainSkillLevel: 7 }),
-    row(amiya, { rarity: 5, level: 55 }),
-    row('baseline-only', { level: 2 }),
+test('the preview roster starts unowned and reflects only the selected records and MAA input', () => {
+  const catalog = { operators: { [angel]: operators[angel], [amiya]: operators[amiya] } }
+  const blank = roster.buildRosterRows([], catalog)
+  assert.equal(blank.length, 2)
+  assert.ok(blank.every(({ owned, level }) => owned === 0 && level === 0))
+
+  const selected = [
+    { ...roster.defaultOperatorRecord(angel, 6), owned: 1, level: 70, mainSkillLevel: 4 },
+    { ...roster.defaultOperatorRecord('selected-only'), owned: 1, level: 40 },
   ]
-  const additional = [
-    row(angel, { recordId: 99, level: 80, mainSkillLevel: 4, skill3: 2, equipY: 3 }),
-    row(amiya, { rarity: 5, level: 40 }),
-    row('additional-only', { recordId: 45, level: 40 }),
+  const imported = [
+    { id: angel, own: true, level: 60, elite: 2 },
+    { id: 'maa-only', own: true, level: 50 },
   ]
-  const accountRows = mergeAccountOperators(baseline, additional)
-  const result = merge(
-    [
-      { id: angel, own: true, level: 70, elite: 2 },
-      { id: amiya, own: true, level: 20 },
-      { id: 'maa-only', own: true, level: 50 },
-    ],
-    accountRows,
+  const { operators: merged } = merge(imported, selected)
+  const display = new Map(roster.buildRosterRows(merged, catalog).map((row) => [row.id, row]))
+  assert.equal(display.get(angel).level, 70)
+  assert.equal(display.get(angel).evolvePhase, 2)
+  assert.equal(display.get(amiya).owned, 0)
+  assert.equal(display.get('selected-only').level, 40)
+  assert.equal(display.get('maa-only').level, 50)
+  assert.deepEqual(Array.from(merged, (row) => row.id), [angel, 'selected-only', 'maa-only'])
+
+  const { operators: importedOnly } = merge(imported)
+  assert.equal(roster.buildRosterRows(importedOnly, catalog).find((row) => row.id === angel).level, 60)
+  assert.ok(!importedOnly.some((row) => row.id === 'selected-only'))
+})
+
+const importPage = readFileSync(new URL('../src/pages/GameDataImportView.vue', import.meta.url), 'utf8')
+const importScript = ts.createSourceFile(
+  'GameDataImportView.ts',
+  parse(importPage).descriptor.scriptSetup.content,
+  ts.ScriptTarget.Latest,
+)
+const uploadFunctions = importScript.statements
+  .filter((node) =>
+    ts.isFunctionDeclaration(node) &&
+    ['prepareSaveAsProfile', 'uploadOperators'].includes(node.name?.text),
   )
-  const byId = new Map(result.operators.map((operator) => [operator.id, operator]))
-  assert.deepEqual(Array.from(byId.keys()), [
-    angel,
-    amiya,
-    'baseline-only',
-    'additional-only',
-    'maa-only',
-  ])
-  assert.deepEqual(
-    { ...byId.get(angel) },
-    {
-      ...baseline[0],
-      level: 80,
-      skill3: 2,
-      equipY: 3,
-      evolvePhase: 2,
+  .map((node) => node.getText(importScript))
+assert.equal(uploadFunctions.length, 2)
+const uploadCode = ts.transpileModule(uploadFunctions.join('\n'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+}).outputText
+
+function uploadFixture(accounts, { failFirstUpload = false } = {}) {
+  const ref = (value) => ({ value })
+  const calls = []
+  const messages = []
+  const uploadMode = ref(null)
+  const akAccounts = ref([])
+  const selectedJsonKey = ref('third_party:12345_2')
+  const pendingSaveAsUid = ref('')
+  const context = {
+    getTclToken: () => 'session',
+    getTclUid: () => '12345',
+    akAccounts,
+    pendingSaveAsUid,
+    selectedJsonKey,
+    selectedAccount: ref({ target: { akUid: '12345_2', source: 'third_party' } }),
+    cloudAccountsLoading: ref(false),
+    uploadMode,
+    isUploading: { get value() { return uploadMode.value !== null } },
+    previewRevision: ref(0),
+    createMessage: (message) => messages.push(message),
+    toOperatorSaveItem: roster.toOperatorSaveItem,
+    listAkAccounts: async () => {
+      calls.push(['list'])
+      return { data: [...accounts] }
     },
-  )
-  assert.equal(byId.get(amiya).level, 55)
-  assert.equal(byId.get('baseline-only'), baseline[2])
-  assert.equal(byId.get('additional-only').recordId, 0)
-  assert.equal(byId.get('maa-only').level, 50)
+    createAkProfile: async (subaccountUid) => {
+      calls.push(['create', subaccountUid])
+      accounts.push({ akUid: subaccountUid, source: 'custom' })
+      return { data: { subaccountUid, source: 'custom' } }
+    },
+    saveAkOperators: async (payload) => {
+      calls.push(['save', JSON.parse(JSON.stringify(payload)), akAccounts.value.map((account) => account.akUid)])
+      if (failFirstUpload) {
+        failFirstUpload = false
+        throw new Error('save failed')
+      }
+      return { data: { createdCount: 1, updatedCount: 0, unchangedCount: 0 } }
+    },
+  }
+  const upload = vm.runInNewContext(uploadCode + '\nuploadOperators', context)
+  return { upload, calls, messages, selectedJsonKey, pendingSaveAsUid, uploadMode }
+}
+
+const uploadRows = [{ ...roster.defaultOperatorRecord(amiya, 5), owned: 1, level: 80 }]
+
+test('MAA save-as skips occupied suffixes and adds the created profile before upload', async () => {
+  const { upload, calls, selectedJsonKey } = uploadFixture([
+    { akUid: '12345_1', source: 'custom' },
+    { akUid: '12345_2', source: 'third_party' },
+  ])
+  await upload('save-as', uploadRows)
+  assert.deepEqual(calls.slice(0, 3), [['list'], ['create', '12345_0'], ['list']])
+  assert.deepEqual(calls[3], [
+    'save',
+    {
+      source: 'custom',
+      subaccountInfo: { subaccountUid: '12345_0' },
+      operators: uploadRows.map(roster.toOperatorSaveItem).map((row) => ({ ...row })),
+    },
+    ['12345_1', '12345_2', '12345_0'],
+  ])
+  assert.equal(selectedJsonKey.value, 'custom:12345_0')
+})
+
+test('MAA save-as issues no write if all ten slots are occupied', async () => {
+  const accounts = Array.from({ length: 10 }, (_, suffix) => ({
+    akUid: `12345_${suffix}`,
+    source: 'third_party',
+  }))
+  const { upload, calls, messages } = uploadFixture(accounts)
+  await upload('save-as', uploadRows)
+  assert.deepEqual(calls, [['list']])
+  assert.match(messages[0].text, /均已占用/)
+})
+
+test('MAA save-as reuses the new profile after a failed upload', async () => {
+  const { upload, calls, pendingSaveAsUid, selectedJsonKey, uploadMode } =
+    uploadFixture([{ akUid: '12345_0', source: 'custom' }], { failFirstUpload: true })
+  await upload('save-as', uploadRows)
+  assert.equal(pendingSaveAsUid.value, '12345_1')
+  assert.equal(uploadMode.value, null)
+  await upload('save-as', uploadRows)
+  assert.deepEqual(calls.filter(([method]) => method === 'create'), [['create', '12345_1']])
+  const saves = calls.filter(([method]) => method === 'save')
+  assert.equal(saves.length, 2)
+  assert.deepEqual(saves[0], saves[1])
+  assert.equal(pendingSaveAsUid.value, '')
+  assert.equal(selectedJsonKey.value, 'custom:12345_1')
+})
+
+test('MAA overwrite writes directly to the selected profile', async () => {
+  const { upload, calls } = uploadFixture([])
+  await upload('overwrite', uploadRows)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], 'save')
+  assert.equal(calls[0][1].source, 'custom')
+  assert.deepEqual(calls[0][1].subaccountInfo, { subaccountUid: '12345_2' })
 })

@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import {
-  getAkOperators,
-  saveAkOperators,
-  type AkOperatorVO,
-} from '../api/user-center/ak-account-api'
+import { getAkOperators, type AkOperatorVO } from '../api/user-center/ak-account-api'
 import type { ArknightsImportTarget } from '../types/skland-import'
-import { toOperatorSaveItem } from '../utils/operator-roster'
-import { mergeAccountOperators, mergeMaaOperators, type MaaOperator } from '../utils/maa-operbox'
+import { mergeMaaOperators, type MaaOperator } from '../utils/maa-operbox'
+import { buildRosterRows, getRosterRarity } from '../utils/operator-roster'
 import {
   getEquipIconUrl,
   getOperatorAvatarStyle,
@@ -21,40 +17,45 @@ import {
   getOperatorProfessionText,
   loadOperatorStaticData,
 } from '../utils/operator-table'
-import { createMessage } from '../utils/message'
 
 const props = defineProps<{
-  baseline?: ArknightsImportTarget
-  target?: ArknightsImportTarget
   destination?: ArknightsImportTarget
   imported: MaaOperator[] | null
+  uploadMode: 'overwrite' | 'save-as' | null
+  accountsLoading: boolean
 }>()
-const emit = defineEmits<{ uploading: [value: boolean] }>()
-const uploading = ref(false)
-const baselineOperators = shallowRef<AkOperatorVO[]>([])
-const additionalOperators = shallowRef<AkOperatorVO[]>([])
+const emit = defineEmits<{
+  overwrite: [operators: AkOperatorVO[]]
+  saveAs: [operators: AkOperatorVO[]]
+}>()
+const savedOperators = shallowRef<AkOperatorVO[]>([])
 const staticData = shallowRef(EMPTY_OPERATOR_STATIC_DATA)
 const staticDataLoading = ref(true)
-const status = ref<'loading' | 'ready' | 'error'>('loading')
+const status = ref<'loading' | 'ready' | 'error'>(props.destination ? 'loading' : 'ready')
 const page = ref(1)
 const pageSize = 50
-const accountOperators = computed(() =>
-  mergeAccountOperators(baselineOperators.value, additionalOperators.value),
-)
 const preview = computed(() =>
   props.imported
-    ? mergeMaaOperators(accountOperators.value, props.imported, staticData.value)
-    : { operators: accountOperators.value, unmatched: [] },
+    ? mergeMaaOperators(savedOperators.value, props.imported, staticData.value)
+    : { operators: savedOperators.value, unmatched: [] },
 )
-const pageCount = computed(() => Math.ceil(preview.value.operators.length / pageSize))
+// 图鉴补入的未招募行只用于预览，上传仍使用实际合并记录。
+const roster = computed(() => {
+  const data = staticData.value
+  return buildRosterRows(preview.value.operators, data).sort(
+    (left, right) => getRosterRarity(right, data) - getRosterRarity(left, data),
+  )
+})
+const recruitedCount = computed(() => roster.value.filter((operator) => operator.owned === 1).length)
+const pageCount = computed(() => Math.ceil(roster.value.length / pageSize))
 const canUpload = computed(() =>
   Boolean(
-    props.destination &&
     props.imported &&
     preview.value.operators.length &&
     status.value === 'ready' &&
     !staticDataLoading.value &&
-    !uploading.value,
+    !props.accountsLoading &&
+    props.uploadMode === null,
   ),
 )
 watch(
@@ -80,18 +81,20 @@ const moduleSlots = ['X', 'Y', 'D', 'A', 'B'] as const
 
 function statValue(row: AkOperatorVO, field: (typeof statFields)[number][0]) {
   if (field === 'owned') return row.owned === 0 ? '未招募' : '已招募'
-  if (field === 'potentialRank') return row.owned === 0 ? 0 : row.potentialRank + 1
   if (field === 'rarity')
     return row.rarity || getOperatorEntry(staticData.value, row.id)?.rarity || '—'
+  if (row.owned === 0) return '—'
+  if (field === 'potentialRank') return row.potentialRank + 1
   return row[field]
 }
 
 const rows = computed(() =>
-  preview.value.operators
+  roster.value
     .slice((page.value - 1) * pageSize, page.value * pageSize)
     .map((operator) => {
       const entry = getOperatorEntry(staticData.value, operator.id)
       const skills = skillFields.flatMap((field, index) => {
+        if (operator.owned === 0) return []
         const skill = entry?.skills?.[index]
         const level = operator[field]
         if (!skill && !level) return []
@@ -106,6 +109,7 @@ const rows = computed(() =>
         ]
       })
       const modules = moduleSlots.flatMap((slot) => {
+        if (operator.owned === 0) return []
         const field = `equip${slot}` as const
         const equip = entry?.equip?.find((item) => item.typeName2 === slot)
         const level = operator[field]
@@ -136,53 +140,16 @@ const rows = computed(() =>
 
 const badgeBase = `${import.meta.env.BASE_URL}image/survey/`
 
-async function readAccount(account?: ArknightsImportTarget): Promise<AkOperatorVO[]> {
-  if (!account) return []
-  const { source, akUid } = account
-  const response = await getAkOperators(akUid, source)
-  return response.data?.items ?? []
-}
-
 async function loadOperators(): Promise<void> {
+  const destination = props.destination
+  if (!destination) return
   status.value = 'loading'
   try {
-    const [baseline, additional] = await Promise.all([
-      readAccount(props.baseline),
-      readAccount(props.target),
-    ])
-    baselineOperators.value = baseline
-    additionalOperators.value = additional
+    const response = await getAkOperators(destination.akUid, destination.source)
+    savedOperators.value = response.data?.items ?? []
     status.value = 'ready'
   } catch {
     status.value = 'error'
-  }
-}
-
-async function uploadOperators(): Promise<void> {
-  const destination = props.destination
-  if (!destination || !canUpload.value) return
-  const operators = preview.value.operators.map(toOperatorSaveItem)
-  uploading.value = true
-  emit('uploading', true)
-  try {
-    const { data } = await (destination.source === 'skland'
-      ? saveAkOperators({ source: 'skland', playerInfo: { akUid: destination.akUid }, operators })
-      : saveAkOperators({
-          source: 'custom',
-          subaccountInfo: { subaccountUid: destination.akUid },
-          operators,
-        }))
-    const { createdCount, updatedCount, unchangedCount } = data
-    createMessage({
-      text: `已上传到存档 ${destination.akUid}，新增 ${createdCount}、更新 ${updatedCount}、未变化 ${unchangedCount}`,
-      type: 'success',
-    })
-    await loadOperators()
-  } catch {
-    // 请求层展示服务端错误，保留预览以便重试。
-  } finally {
-    uploading.value = false
-    emit('uploading', false)
   }
 }
 
@@ -197,22 +164,33 @@ void loadOperatorStaticData().then((data) => {
   <section class="operator-preview" aria-labelledby="preview-roster-heading">
     <header class="preview-heading">
       <h3 id="preview-roster-heading">上传预览</h3>
-      <span v-if="status === 'ready'">共 {{ preview.operators.length }} 名干员</span>
-      <span v-if="baseline">默认存档 UID {{ baseline.akUid }}</span>
-      <span v-if="destination">上传到存档 UID {{ destination.akUid }}</span>
-      <v-btn
-        class="preview-upload"
-        color="primary"
-        variant="flat"
-        :disabled="!canUpload"
-        :loading="uploading"
-        @click="uploadOperators"
-      >
-        上传到所选存档
-      </v-btn>
+      <span v-if="status === 'ready' && !staticDataLoading">
+        共 {{ roster.length }} 名干员，已招募 {{ recruitedCount }} 名
+      </span>
+      <span v-if="destination">所选存档 UID {{ destination.akUid }}</span>
+      <div class="preview-upload-actions">
+        <v-btn
+          color="primary"
+          variant="flat"
+          :disabled="!canUpload || !destination"
+          :loading="uploadMode === 'overwrite'"
+          @click="emit('overwrite', preview.operators)"
+        >
+          覆盖所选存档
+        </v-btn>
+        <v-btn
+          color="primary"
+          variant="outlined"
+          :disabled="!canUpload"
+          :loading="uploadMode === 'save-as'"
+          @click="emit('saveAs', preview.operators)"
+        >
+          另存为新存档
+        </v-btn>
+      </div>
     </header>
 
-    <p v-if="status === 'loading'" role="status">正在读取干员数据…</p>
+    <p v-if="status === 'loading' || staticDataLoading" role="status">正在读取干员数据…</p>
     <div v-else-if="status === 'error'" role="alert">
       干员数据读取失败。
       <v-btn size="small" variant="text" @click="loadOperators">重试</v-btn>
@@ -221,7 +199,7 @@ void loadOperatorStaticData().then((data) => {
       <p v-if="preview.unmatched.length" role="status">
         以下技能或模组未匹配到槽位，已保留原练度：{{ preview.unmatched.join('、') }}
       </p>
-      <p v-if="!preview.operators.length" class="preview-empty">暂无干员记录。</p>
+      <p v-if="!roster.length" class="preview-empty">暂无干员记录。</p>
       <template v-else>
         <div class="preview-scroll">
           <table aria-label="干员练度上传预览">
@@ -324,8 +302,20 @@ void loadOperatorStaticData().then((data) => {
 .preview-heading h3 {
   font-size: 16px;
 }
-.preview-upload {
+.preview-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-inline-start: auto;
+}
+.preview-upload-actions :deep(.v-btn--disabled:not(.v-btn--loading)) {
+  opacity: 1;
+  color: #55616d !important;
+  background: #e7ebee !important;
+  border-color: transparent;
+}
+.preview-upload-actions :deep(.v-btn--disabled:not(.v-btn--loading) .v-btn__overlay) {
+  opacity: 0;
 }
 .preview-heading span,
 .preview-profession,
