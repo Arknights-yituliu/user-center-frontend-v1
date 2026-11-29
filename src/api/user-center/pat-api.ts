@@ -27,7 +27,7 @@ import { TCL_CLIENT_ID } from './client-id'
  * - `game_uid`：明日方舟账号 UID / 终末地角色 roleId，新令牌读取游戏数据时必须有值；
  * - `server_id`：终末地服务器 ID，省略或空白按空串精确定位，不能自动切换其它服务器；
  * - `game_name`：仅随签发与列表透传，不参与取数；
- * - `source`：签发方自填的来源标识，后端保存并透传，不参与鉴权或账号定位。
+ * - `source`：明日方舟读取时，带前缀的令牌仅在 source 为 skland 时读取森空岛，其他值或省略时读取个人存档。
  */
 export interface PatPayload {
   /** 明日方舟账号 UID / 终末地角色 roleId */
@@ -36,7 +36,7 @@ export interface PatPayload {
   server_id?: string | null
   /** 游戏名称，仅透传展示 */
   game_name?: string | null
-  /** 签发来源标识，仅透传展示 */
+  /** 明日方舟读取来源，签发时使用账号列表返回的 source */
   source?: string | null
 }
 
@@ -70,6 +70,14 @@ export interface PatVO extends PatIssueVO {
   lastUsedAt?: string | null
   /** 剩余有效期（秒），小于等于 0 即已过期 */
   expiresInSeconds: number
+}
+
+/** 无前缀的旧 PAT 使用默认账号，不能作为某个账号的专属读取令牌。 */
+export function matchesAkReadPatSource(pat: Pick<PatVO, 'token' | 'payload'>, source: string): boolean {
+  return (
+    pat.token?.startsWith('tlc_pat_') === true &&
+    (pat.payload?.source === 'skland') === (source === 'skland')
+  )
 }
 
 /** 签发 PAT 的参数 */

@@ -35,6 +35,17 @@ function loadPageLogic(page, names, globals = {}) {
   return module.exports
 }
 
+const patApiSource = readFileSync(new URL('../src/api/user-center/pat-api.ts', import.meta.url), 'utf8')
+const patModule = { exports: {} }
+vm.runInNewContext(
+  ts.transpileModule(patApiSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+  { module: patModule, exports: patModule.exports, require: () => ({}) },
+)
+const { matchesAkReadPatSource } = patModule.exports
+const prefixedToken = `tlc_pat_${'a'.repeat(64)}`
+
 const projects = loadPageLogic('ProjectsView', [
   'commonDataProjects',
   'commonTokenScopes',
@@ -46,7 +57,7 @@ const projects = loadPageLogic('ProjectsView', [
   'toConnections',
   'scopeLabels',
   'scopeLabel',
-])
+], { matchesAkReadPatSource })
 
 test('renamed scopes preserve parent coverage and isolate games and read/write access', () => {
   for (const game of ['arknights', 'endfield']) {
@@ -68,11 +79,16 @@ test('PATs with renamed scopes map to the correct game, connection and readable 
   for (const game of ['arknights', 'endfield']) {
     const project = projects.inferProject({ scope: `${game}-data.write` })
     assert.equal(project.id, game)
+    const account = { project, gameUid: '42', source: 'skland' }
+    const makeRecord = (id, scope) => ({
+      id, scope, expiresInSeconds: 60, token: prefixedToken,
+      payload: { game_uid: '42', game_name: project.name, source: 'skland' },
+    })
     const records = [
-      { id: 1, scope: `${game}-data.read`, expiresInSeconds: 60 },
-      { id: 2, scope: `${game}-data.write`, expiresInSeconds: 60 },
+      makeRecord(1, `${game}-data.read`),
+      makeRecord(2, `${game}-data.write`),
     ]
-    const connections = projects.toConnections(project, records)
+    const connections = projects.toConnections(account, records)
     assert.equal(connections.length, 2)
     assert.equal(connections[0].scope, 'read')
     assert.equal(connections[0].scopeCode, `${game}-data.read`)
@@ -80,8 +96,8 @@ test('PATs with renamed scopes map to the correct game, connection and readable 
     assert.equal(connections[1].scopeCode, `${game}-data.write`)
     assert.match(projects.scopeLabel(records[0].scope), /数据（读）/)
     assert.match(projects.scopeLabel(records[1].scope), /数据（写）/)
-    const inherited = projects.toConnections(project, [
-      { id: 3, scope: 'gama-data.read', expiresInSeconds: 60 },
+    const inherited = projects.toConnections(account, [
+      makeRecord(3, 'gama-data.read'),
     ])
     assert.equal(inherited.length, 1)
     assert.equal(inherited[0].scopeCode, `${game}-data.read`)
@@ -94,27 +110,42 @@ test('game data page selects new game scopes and inherited scopes for the active
       { id: 1, scope: 'endfield-data.read', expiresInSeconds: 60, payload: { game_uid: '42' } },
       { id: 2, scope: 'arknights-data.read', expiresInSeconds: 0, payload: { game_uid: '42' } },
       { id: 3, scope: 'arknights-data.read', expiresInSeconds: 60, payload: { game_uid: 'other' } },
-      { id: 4, scope: 'arknights-data.read', expiresInSeconds: 60, payload: { game_uid: '42' } },
+      { id: 4, scope: 'arknights-data.read', expiresInSeconds: 60, token: prefixedToken,
+        payload: { game_uid: '42', source: 'skland' } },
       { id: 5, scope: 'gama-data.write', expiresInSeconds: 60, payload: { game_uid: '42' } },
     ],
   }
+  const activeSource = { value: 'skland' }
+  const activeAkUid = { value: '42' }
   const gameData = loadPageLogic(
     'GameDataView',
     ['gameDataTokenScopes', 'coversGameDataScope', 'findActiveGameDataToken'],
     {
       pats,
-      activeSource: { value: 'skland' },
-      activeAkUid: { value: '42' },
+      activeSource,
+      activeAkUid,
+      matchesAkReadPatSource,
       getTclUid: () => 'user-uid',
     },
   )
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.read).id, 4)
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.write).id, 5)
   pats.value = [
-    { id: 6, scope: 'gama-data.read', expiresInSeconds: 60, payload: { game_uid: '42' } },
+    { id: 6, scope: 'gama-data.read', expiresInSeconds: 60, token: prefixedToken,
+      payload: { game_uid: '42', source: 'skland' } },
   ]
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.read).id, 6)
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.write), undefined)
+
+  activeSource.value = 'third_party'
+  activeAkUid.value = '12345_1'
+  pats.value = [
+    { id: 7, scope: 'arknights-data.read', expiresInSeconds: 60, token: prefixedToken,
+      payload: { game_uid: '12345_1', source: 'skland' } },
+    { id: 8, scope: 'arknights-data.read', expiresInSeconds: 60, token: prefixedToken,
+      payload: { game_uid: '12345_1', source: 'manual' } },
+  ]
+  assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.read).id, 8)
 })
 
 test('PAT account matching separates games and exact Endfield servers', () => {
@@ -125,19 +156,20 @@ test('PAT account matching separates games and exact Endfield servers', () => {
     scope: 'endfield-data.read',
     payload: { game_uid: ' 42 ', server_id: ' 1 ' },
   }
-  assert.equal(projects.matchesPatAccount(pat, account), true)
-  assert.equal(projects.matchesPatAccount(pat, { ...account, serverId: '2' }), false)
-  assert.equal(projects.matchesPatAccount(pat, { ...account, gameUid: '43' }), false)
-  assert.equal(projects.matchesPatAccount(pat, { ...account, project: akProject }), false)
-  assert.equal(projects.matchesPatAccount({ ...pat, payload: { game_uid: '42' } }, account), false)
+  assert.equal(projects.matchesPatAccount(pat, account, 'read'), true)
+  assert.equal(projects.matchesPatAccount(pat, { ...account, serverId: '2' }, 'read'), false)
+  assert.equal(projects.matchesPatAccount(pat, { ...account, gameUid: '43' }, 'read'), false)
+  assert.equal(projects.matchesPatAccount(pat, { ...account, project: akProject }, 'read'), false)
+  assert.equal(projects.matchesPatAccount({ ...pat, payload: { game_uid: '42' } }, account, 'read'), false)
   assert.equal(
     projects.matchesPatAccount(
       { ...pat, payload: { game_uid: '42', server_id: ' ' } },
       { ...account, serverId: '' },
+      'read',
     ),
     true,
   )
-  assert.equal(projects.matchesPatAccount({ scope: 'endfield-data.read' }, account), false)
+  assert.equal(projects.matchesPatAccount({ scope: 'endfield-data.read' }, account, 'read'), false)
   assert.equal(
     projects.matchesPatAccount(
       {
@@ -145,9 +177,36 @@ test('PAT account matching separates games and exact Endfield servers', () => {
         payload: { game_uid: '42', server_id: '1', game_name: efProject.name },
       },
       account,
+      'read',
     ),
     true,
   )
+})
+
+test('Arknights read PATs use the exact skland branch and require a prefixed token', () => {
+  const project = projects.inferProject({ scope: 'arknights-data.read' })
+  const makeAccount = (gameUid, source) => ({ project, gameUid, source })
+  const makeRecord = (game_uid, source) => ({
+    id: 1, scope: 'arknights-data.read', expiresInSeconds: 60, token: prefixedToken,
+    payload: { game_uid, source },
+  })
+
+  for (const source of [undefined, 'web', 'script', 'SKLAND']) {
+    const record = makeRecord('42', source)
+    assert.equal(projects.toConnections(makeAccount('42', 'skland'), [record]).length, 0)
+  }
+  const skland = makeRecord('42', 'skland')
+  assert.equal(projects.toConnections(makeAccount('42', 'skland'), [skland])[0].scope, 'read')
+  assert.equal(projects.toConnections(makeAccount('42', 'skland'), [{...skland, token: 'a'.repeat(64)}]).length, 0)
+
+  const profile = makeAccount('12345_1', 'third_party')
+  for (const source of [undefined, 'custom', 'third_party', 'manual']) {
+    const record = makeRecord('12345_1', source)
+    assert.equal(projects.toConnections(profile, [record])[0].scope, 'read')
+  }
+  const mixed = { ...makeRecord('42', 'web'), scope: 'arknights-data.read,arknights-data.write' }
+  assert.equal(projects.toConnections(makeAccount('42', 'skland'), [mixed])[0].scope, 'write')
+  assert.equal(projects.buildPayload(profile).source, 'third_party')
 })
 
 test('PAT issuance preserves Endfield server identity and source', () => {

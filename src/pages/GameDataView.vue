@@ -12,7 +12,7 @@ import {
   type AkAccountVO,
   type AkOperatorVO,
 } from '../api/user-center/ak-account-api'
-import { issuePat, listPats, type PatVO } from '../api/user-center/pat-api'
+import { issuePat, listPats, matchesAkReadPatSource, type PatVO } from '../api/user-center/pat-api'
 import { getTclToken, getTclUid } from '../api/user-center/request'
 import OperatorRosterTable from '../components/OperatorRosterTable.vue'
 import {
@@ -338,7 +338,12 @@ function findActiveGameDataToken(scopeCode: string): PatVO | undefined {
   const usable = pats.value.filter(
     (record) => record.expiresInSeconds > 0 && coversGameDataScope(record.scope, scopeCode),
   )
-  return usable.find((record) => (record.payload?.game_uid || '').trim() === activeAkUid.value)
+  return usable.find((record) => {
+    if ((record.payload?.game_uid || '').trim() !== activeAkUid.value) return false
+    return (
+      scopeCode !== gameDataTokenScopes.read || matchesAkReadPatSource(record, activeSource.value)
+    )
+  })
 }
 
 function coversGameDataScope(recordScope: string, scopeCode: string): boolean {

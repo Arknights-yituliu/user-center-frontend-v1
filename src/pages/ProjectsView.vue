@@ -6,6 +6,7 @@ import { getTclToken } from '../api/user-center/request'
 import {
   issuePat,
   listPats,
+  matchesAkReadPatSource,
   revokePat,
   type PatPayload,
   type PatVO,
@@ -45,7 +46,7 @@ type CommonTokenConnection = {
   expiresInSeconds: number
 }
 
-/** 一张子账号卡片：一个游戏账号 + 它名下的读 / 写令牌 */
+/** 一张存档卡片：一个游戏账号 + 它名下的读 / 写令牌 */
 type CommonAccount = {
   /** 稳定键：项目 + 账号标识 */
   id: string
@@ -59,8 +60,8 @@ type CommonAccount = {
   gameUid: string
   /** 终末地服务器 ID，与角色 UID 一起定位账号 */
   serverId?: string
-  /** 账号来源：skland 自动导入 / manual 手动上传 */
-  source: 'skland' | 'manual'
+  /** 账号来源 */
+  source: string
   tokenConnections: CommonTokenConnection[]
 }
 
@@ -112,32 +113,13 @@ const pats = ref<PatVO[]>([])
 /** 账号本身（不含令牌），由两个游戏账号接口拉取 */
 const accountBases = ref<CommonAccount[]>([])
 
-/**
- * 账号卡片 = 账号 + 按游戏、payload.game_uid 与终末地 server_id 认领到的令牌
- *
- * 新接口下令牌绑定具体游戏账号，所以列表要按 payload 反查归属；无法匹配到具体账号的
- * 记录不展示，也不再保留旧 Token 兼容卡片。
- */
-const accountCards = computed<CommonAccount[]>(() => {
-  const cards = accountBases.value.map((account) => ({
+/** 按游戏和账号匹配令牌，读令牌还需符合游戏数据接口的定位条件。 */
+const accountCards = computed<CommonAccount[]>(() =>
+  accountBases.value.map((account) => ({
     ...account,
-    tokenConnections: [] as CommonTokenConnection[],
-  }))
-  const owned = new Map<string, PatVO[]>()
-
-  for (const pat of pats.value) {
-    const owner = cards.find((card) => matchesPatAccount(pat, card))
-    if (!owner) continue
-    const list = owned.get(owner.id) || []
-    list.push(pat)
-    owned.set(owner.id, list)
-  }
-
-  for (const card of cards) {
-    card.tokenConnections = toConnections(card.project, owned.get(card.id) || [])
-  }
-  return cards
-})
+    tokenConnections: toConnections(account, pats.value),
+  })),
+)
 
 /** 推断一条令牌属于哪个游戏项目：优先 payload.game_name，其次按 scope 覆盖关系 */
 function inferProject(pat: PatVO): CommonProject | undefined {
@@ -152,24 +134,27 @@ function inferProject(pat: PatVO): CommonProject | undefined {
 }
 
 /** 同角色不同服务器、不同游戏的相同 UID 均不能混用令牌。 */
-function matchesPatAccount(pat: PatVO, account: CommonAccount): boolean {
+function matchesPatAccount(pat: PatVO, account: CommonAccount, scope: CommonTokenScope): boolean {
   const gameUid = (pat.payload?.game_uid || '').trim()
   if (!gameUid || gameUid !== account.gameUid.trim()) return false
   if (inferProject(pat)?.id !== account.project.id) return false
-  return (
-    account.project.id !== 'endfield' ||
-    (pat.payload?.server_id || '').trim() === (account.serverId || '').trim()
-  )
+  if (account.project.id === 'endfield') {
+    return (pat.payload?.server_id || '').trim() === (account.serverId || '').trim()
+  }
+  return scope === 'write' || matchesAkReadPatSource(pat, account.source)
 }
 
 /** 把同一账号名下的令牌摊平成读 / 写两档（一条令牌只挂一档，避免重复展示） */
-function toConnections(project: CommonProject, records: PatVO[]): CommonTokenConnection[] {
+function toConnections(account: CommonAccount, records: PatVO[]): CommonTokenConnection[] {
   const connections: CommonTokenConnection[] = []
   const seen = new Set<number>()
   for (const scope of commonTokenScopes) {
-    const scopeCode = project.scopeCodes[scope]
+    const scopeCode = account.project.scopeCodes[scope]
     const matched = records.filter(
-      (record) => !seen.has(record.id) && coversScope(record.scope, scopeCode),
+      (record) =>
+        !seen.has(record.id) &&
+        coversScope(record.scope, scopeCode) &&
+        matchesPatAccount(record, account, scope),
     )
     const ordered = [
       ...matched.filter((record) => record.expiresInSeconds > 0),
@@ -270,7 +255,7 @@ function buildAccounts(akAccounts: AkAccountVO[], efAccounts: EfAccount[]): Comm
 
   return [
     ...akAccounts.map((account) => {
-      const source: CommonAccount['source'] = account.source === 'manual' ? 'manual' : 'skland'
+      const source = account.source
       return {
         id: `arknights:${source}:${account.akUid}`,
         project: arknightsProject,
@@ -278,7 +263,7 @@ function buildAccounts(akAccounts: AkAccountVO[], efAccounts: EfAccount[]): Comm
         title: account.akUid,
         nickName: account.nickName?.trim(),
         channelName: account.channelName?.trim(),
-        subtitle: source === 'manual' ? '手动数据维护' : '森空岛数据同步',
+        subtitle: source === 'skland' ? '森空岛数据同步' : '个人存档',
         gameUid: account.akUid,
         source,
         tokenConnections: [],
@@ -338,7 +323,7 @@ function tokenName(account: CommonAccount, scope: CommonTokenScope): string {
   return label.length > 50 ? label.slice(0, 50) : label
 }
 
-/** 签发时绑定游戏账号，终末地同时写入服务器 ID，source 仅作为来源信息透传。 */
+/** 签发时沿用账号来源，终末地同时写入服务器 ID。 */
 function buildPayload(account: CommonAccount): PatPayload {
   return {
     game_uid: account.gameUid,
@@ -499,7 +484,7 @@ onMounted(() => {
         </RouterLink>
         <RouterLink class="project-visit-button" to="/read-token-test"> 测试读取 Token </RouterLink>
       </div>
-      <div class="project-grid" aria-label="子账号连接列表">
+      <div class="project-grid" aria-label="存档连接列表">
         <article
           v-for="account in accountCards"
           :key="account.id"
