@@ -71,11 +71,11 @@ export function buildRosterRows(
 }
 
 /** 从全部分页中提取修改过的条目；取消招募也携带 owned=0 和完整练度字段。 */
-export function buildManualUploadPayload(rows: RosterRow[]): AkOperatorSaveItem[] {
+export function buildManualUploadPayload(rows: RosterRow[]) {
   return rows.filter((row) => row.dirty).map(toOperatorSaveItem)
 }
 
-export function toOperatorSaveItem(row: AkOperatorVO): AkOperatorSaveItem {
+export function toOperatorSaveItem(row: AkOperatorVO): AkOperatorSaveItem & { owned: number } {
   return {
     id: row.id,
     owned: row.owned ?? 1,

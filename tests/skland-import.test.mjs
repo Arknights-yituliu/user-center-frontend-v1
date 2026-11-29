@@ -275,6 +275,7 @@ test('Arknights uploads the selected binding profile inside playerInfo with stri
     }
     assert.equal(uploads[0].config.token, 'formal-session')
     const data = JSON.parse(JSON.stringify(uploads[0].config.data))
+    assert.equal(data.source, 'skland')
     assert.deepEqual(data.playerInfo, {
       akUid: '1002',
       channelName: profile.channelName ?? '',
@@ -319,6 +320,33 @@ test('Arknights reads the source UID but saves into the selected destination UID
   assert.equal(upload.config.data.playerInfo.channelName, 'B服')
   assert.equal(upload.config.data.playerInfo.channelMasterId, '2')
   assert.equal(upload.config.data.playerInfo.nickName, '目标账号')
+})
+
+test('Arknights imports into a third-party profile through the unified upload endpoint', async () => {
+  const { binding, importer, responses, calls } = setup({
+    akSaveResponse: tclOk({ createdCount: 1, updatedCount: 0, unchangedCount: 0 }),
+  })
+  responses.push(sklandOk(bindingPayload({ ak: [akEntry({ uid: '1001' })] })))
+  await binding.load(credential)
+  await importer.run(credential, [{
+    source: binding.akTargets.value[0],
+    destination: {
+      game: 'arknights', key: 'existing:arknights:third_party:12345_1',
+      kind: 'existing', source: 'third_party', akUid: '12345_1',
+      nickname: '', serverName: '', channelMasterId: '',
+    },
+  }])
+
+  assert.equal(importer.results.value[0].ok, true)
+  const [upload] = tclCalls(calls)
+  const data = JSON.parse(JSON.stringify(upload.config.data))
+  assert.equal(upload.url, '/user/ak-accounts/operators/save')
+  assert.deepEqual(Object.keys(data).sort(), ['operators', 'source', 'subaccountInfo'])
+  assert.equal(data.source, 'custom')
+  assert.deepEqual(data.subaccountInfo, { subaccountUid: '12345_1' })
+  assert.equal(data.operators[0].owned, 1)
+  assert.equal(data.operators[0].id, 'char_002_amiya')
+  assert.equal(sklandCalls(calls).some((call) => new URL(call.url).pathname.endsWith('/player/info')), false)
 })
 
 async function runAkImport(options) {
@@ -382,7 +410,7 @@ test('player detail failure preserves operators while missing operator data bloc
   const { result, data } = await runAkImport({ detailError: new Error('detail unavailable') })
   assert.equal(result.ok, true)
   assert.match(result.summary, /跳过皮肤和角色快照/)
-  assert.deepEqual(Object.keys(data).sort(), ['operators', 'playerInfo'])
+  assert.deepEqual(Object.keys(data).sort(), ['operators', 'playerInfo', 'source'])
   for (const options of [{ warehouseError: new Error('warehouse unavailable') }, { characters: [] }]) {
     const failed = await runAkImport({ ...options, playerDetails: { skins: [{ id: 'a' }], status: {} } })
     assert.equal(failed.result.ok, false)

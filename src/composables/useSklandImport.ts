@@ -30,6 +30,7 @@ function defaultDestination(source: SklandTarget): ImportDestination {
       game: 'arknights',
       key: `new:${source.key}`,
       kind: 'new',
+      source: 'skland',
       akUid: source.akUid,
       nickname: source.nickname,
       serverName: source.serverName,

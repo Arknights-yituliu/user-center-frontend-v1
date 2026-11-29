@@ -49,7 +49,7 @@ function queryString(value: unknown): string {
 
 const jsonAccountOptions = computed(() =>
   akAccounts.value.map((account) => {
-    const source = (account.source ?? 'skland') === 'skland' ? 'skland' : 'manual'
+    const source = account.source
     const target: ArknightsImportTarget = { game: 'arknights', akUid: account.akUid, source }
     return {
       key: `${source}:${account.akUid}`,
@@ -57,7 +57,7 @@ const jsonAccountOptions = computed(() =>
       label: [
         account.nickName?.trim(),
         account.akUid,
-        source === 'manual' ? '手动存档' : account.channelName || '森空岛',
+        source === 'skland' ? account.channelName || '森空岛' : '个人存档',
       ]
         .filter(Boolean)
         .join(' · '),
@@ -68,7 +68,16 @@ const routeAccountKey = computed(() => {
   const uid = queryString(route.query.akUid)
   const game = queryString(route.query.targetGame)
   if (!uid || (game && game !== 'arknights')) return ''
-  return `${queryString(route.query.source) === 'manual' ? 'manual' : 'skland'}:${uid}`
+  const source = queryString(route.query.source) || 'skland'
+  const key = `${source}:${uid}`
+  if (source !== 'custom' && source !== 'manual') return key
+  const options = jsonAccountOptions.value
+  if (options.some((option) => option.key === key)) return key
+  // 旧链接可能把个人存档标成 custom 或 manual，按 UID 找回实际存档。
+  return (
+    options.find((option) => option.target.akUid === uid && option.target.source !== 'skland')
+      ?.key ?? key
+  )
 })
 const selectedJsonKey = ref('')
 watch(

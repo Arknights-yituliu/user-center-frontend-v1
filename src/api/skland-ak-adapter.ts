@@ -81,17 +81,19 @@ export async function importAkData(
     game: 'arknights',
     key: `new:${target.key}`,
     kind: 'new',
+    source: 'skland',
     akUid: target.akUid,
     nickname: target.nickname,
     serverName: target.serverName,
     channelMasterId: target.channelMasterId,
   },
 ): Promise<ImportOutcome> {
+  const custom = destination.source !== 'skland'
   const [warehouse, details] = await Promise.all([
     getWarehouseInfo(target.akUid, credential.cred, credential.token).catch((error: unknown) => {
       throw toSklandImportError(error, 'arknights', 'fetch', '森空岛干员数据读取失败')
     }),
-    getPlayerDetails(target.akUid, credential).catch(() => undefined),
+    custom ? undefined : getPlayerDetails(target.akUid, credential).catch(() => undefined),
   ])
 
   if (!warehouse.operators.length) {
@@ -104,22 +106,34 @@ export async function importAkData(
   }
 
   try {
-    const saved = await saveAkOperators({
-      playerInfo: {
-        ...warehouse.playerInfo,
-        akUid: destination.akUid,
-        channelName: destination.serverName || target.serverName,
-        channelMasterId: destination.channelMasterId || target.channelMasterId,
-        nickName: destination.nickname || target.nickname,
-      },
-      operators: warehouse.operators,
-      ...details,
-    })
+    const saved = await saveAkOperators(
+      custom
+        ? {
+            source: 'custom',
+            subaccountInfo: { subaccountUid: destination.akUid },
+            operators: warehouse.operators.map((operator) => ({ ...operator, owned: 1 })),
+          }
+        : {
+            source: 'skland',
+            playerInfo: {
+              ...warehouse.playerInfo,
+              akUid: destination.akUid,
+              channelName: destination.serverName || target.serverName,
+              channelMasterId: destination.channelMasterId || target.channelMasterId,
+              nickName: destination.nickname || target.nickname,
+            },
+            operators: warehouse.operators,
+            ...details,
+          },
+    )
     const { createdCount, updatedCount, unchangedCount } = saved.data
     const skipped = []
     if (!details?.skins) skipped.push('皮肤')
     if (!details?.playerData) skipped.push('角色快照')
-    const note = skipped.length ? `。本次跳过${skipped.join('和')}` : '，已同步皮肤和角色快照'
+    let note = ''
+    if (!custom) {
+      note = skipped.length ? `。本次跳过${skipped.join('和')}` : '，已同步皮肤和角色快照'
+    }
     return {
       game: 'arknights',
       ok: true,

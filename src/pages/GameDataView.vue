@@ -5,10 +5,10 @@ import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import { createMessage } from '../utils/message'
 import {
   createAkProfile,
+  deleteAkProfile,
   getAkOperators,
-  getManualOperators,
   listAkAccounts,
-  saveManualOperators,
+  saveAkOperators,
   type AkAccountVO,
   type AkOperatorVO,
 } from '../api/user-center/ak-account-api'
@@ -31,6 +31,7 @@ import {
 } from '../utils/operator-table'
 import { copyText } from '../utils/copy-text'
 import { maskTokenMiddle } from '../utils/token-display'
+import type { AkDataSource } from '../types/skland-import'
 
 /**
  * 游戏数据管理页（/gamedata/arknights）
@@ -49,23 +50,24 @@ const isLoadingAccounts = ref(false)
 
 /** 当前查看干员数据的账号 uid，空串表示未选择 */
 const activeAkUid = ref('')
-const activeSource = ref<'skland' | 'manual'>('skland')
+const activeSource = ref<AkDataSource>('skland')
 const deleteAccountDialog = ref(false)
+const isDeletingProfile = ref(false)
 const createProfileDialog = ref(false)
 const isCreatingProfile = ref(false)
 const profileSuffix = ref('')
 const profileNote = ref('')
-const profileUid = computed(() => `${getTclUid()}_${profileSuffix.value}`)
+const subaccountUid = computed(() => `${getTclUid()}_${profileSuffix.value}`)
 const profileSuffixError = computed(() => {
   const suffix = profileSuffix.value
-  if (!suffix) return '请输入子账号后缀'
+  if (!suffix) return '请输入存档后缀'
   if (suffix.length !== 1 || /[^0-9]/.test(suffix)) {
     return '后缀须为一位半角数字（0–9）'
   }
-  return profileUid.value.length > 32 ? '完整子账号 UID 最多 32 个字符' : ''
+  return subaccountUid.value.length > 32 ? '完整存档 UID 最多 32 个字符' : ''
 })
-const manualProfileUids = computed(() =>
-  accounts.value.filter((account) => account.source === 'manual').map((account) => account.akUid),
+const customProfileUids = computed(() =>
+  accounts.value.filter((account) => account.source !== 'skland').map((account) => account.akUid),
 )
 const uploadTarget = ref('')
 const isEditingAccountNote = ref(false)
@@ -101,7 +103,7 @@ const sourceKey = computed(() => `${activeSource.value}:${activeAkUid.value || '
 const activeAccount = computed(() =>
   accounts.value.find(
     (account) =>
-      account.akUid === activeAkUid.value && (account.source || 'skland') === activeSource.value,
+      account.akUid === activeAkUid.value && account.source === activeSource.value,
   ),
 )
 const activeAccountName = computed(() =>
@@ -161,7 +163,7 @@ const rosterRows = computed(() =>
         operators.value,
         operatorStatic.value,
         currentDrafts.value,
-        activeSource.value === 'manual',
+        activeSource.value !== 'skland',
       ),
 )
 const operatorTotal = computed(() => rosterRows.value.length)
@@ -220,7 +222,7 @@ function formatDateTime(value: string): string {
 }
 
 function accountKey(account: Pick<AkAccountVO, 'akUid' | 'source'>): string {
-  return `${account.source || 'skland'}:${account.akUid}`
+  return `${account.source}:${account.akUid}`
 }
 
 /** 账号卡片主标题：优先显示森空岛昵称，缺失时回退到 UID。 */
@@ -245,7 +247,6 @@ function closeImportMethodMenu(): void {
 }
 
 function openCreateProfile(): void {
-  closeImportMethodMenu()
   if (!getTclToken() || !getTclUid()) {
     createMessage({ text: '请先登录酸橙云账号', type: 'error' })
     return
@@ -257,17 +258,45 @@ function openCreateProfile(): void {
 
 async function submitCreateProfile(): Promise<void> {
   if (profileSuffixError.value || isCreatingProfile.value) return
-  const uid = profileUid.value
+  const uid = subaccountUid.value
   isCreatingProfile.value = true
   try {
-    await createAkProfile(uid, 'manual', profileNote.value || undefined)
+    const { data } = await createAkProfile(uid, profileNote.value || undefined)
     createProfileDialog.value = false
-    createMessage({ text: '子账号已创建', type: 'success' })
-    await loadAccounts(uid)
+    createMessage({ text: `个人存档 ${data.subaccountUid} 已就绪`, type: 'success' })
+    await loadAccounts(data.subaccountUid)
   } catch {
     // 创建失败时保留表单内容，请求层已展示后端错误。
   } finally {
     isCreatingProfile.value = false
+  }
+}
+
+async function submitDeleteProfile(): Promise<void> {
+  const account = activeAccount.value
+  if (!account || account.source === 'skland' || isDeletingProfile.value) return
+  const uid = account.akUid
+  isDeletingProfile.value = true
+  try {
+    await deleteAkProfile(uid)
+    const key = accountKey(account)
+    delete manualDrafts.value[key]
+    delete accountNotes.value[key]
+    accounts.value = accounts.value.filter((item) => accountKey(item) !== key)
+    if (sourceKey.value === key) {
+      activeAkUid.value = ''
+      activeSource.value = 'skland'
+      operators.value = []
+      isManualEditing.value = false
+      sourceLoadError.value = false
+    }
+    deleteAccountDialog.value = false
+    createMessage({ text: `已删除个人存档 ${uid}`, type: 'success' })
+    await loadAccounts()
+  } catch {
+    // 请求层显示删除失败的原因。
+  } finally {
+    isDeletingProfile.value = false
   }
 }
 
@@ -385,19 +414,24 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
     const response = await listAkAccounts()
     accounts.value = response.data || []
     if (createdProfileUid) {
-      await viewAccount(createdProfileUid, 'manual')
-      return
+      const profile = accounts.value.find(
+        (account) => account.akUid === createdProfileUid && account.source !== 'skland',
+      )
+      if (profile) {
+        await viewAccount(profile.akUid, profile.source)
+        return
+      }
     }
-    const first = accounts.value[0]
+    const first = accounts.value.find((account) => account.defaultFlag) ?? accounts.value[0]
     if (
       first &&
       !accounts.value.some(
         (account) =>
           account.akUid === activeAkUid.value &&
-          (account.source || 'skland') === activeSource.value,
+          account.source === activeSource.value,
       )
     ) {
-      await viewAccount(first.akUid, first.source || 'skland')
+      await viewAccount(first.akUid, first.source)
     }
   } catch {
     // 业务错误已由 tclRequest 统一提示
@@ -410,7 +444,7 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
  * 读取指定账号的干员数据并切换到该账号视图
  * @param akUid 游戏账号 uid
  */
-async function viewAccount(akUid: string, source: 'skland' | 'manual' = 'skland'): Promise<void> {
+async function viewAccount(akUid: string, source: AkDataSource): Promise<void> {
   if (isSavingManual.value) return
   isEditingAccountNote.value = false
   accountNoteDraft.value = ''
@@ -422,7 +456,7 @@ async function viewAccount(akUid: string, source: 'skland' | 'manual' = 'skland'
   isLoadingOperators.value = true
   sourceLoadError.value = false
   try {
-    const response = await (source === 'manual' ? getManualOperators(akUid) : getAkOperators(akUid))
+    const response = await getAkOperators(akUid, source)
     operators.value = response.data?.items || []
   } catch {
     operators.value = []
@@ -446,8 +480,11 @@ function updateOperatorField(row: RosterRow, field: EditableField, value: number
 /** 明确点击按钮后，将全部分页中修改过的干员一次性上传到用户的手动版。 */
 async function uploadManualOperators(): Promise<void> {
   if (!canEditOperators.value || !dirtyCount.value) return
-  const targetUid = activeSource.value === 'manual' ? activeAkUid.value : uploadTarget.value
-  if (!targetUid) return
+  const targetUid = activeSource.value === 'skland' ? uploadTarget.value : activeAkUid.value
+  const target = accounts.value.find(
+    (account) => account.akUid === targetUid && account.source !== 'skland',
+  )
+  if (!target) return
   const rows = rosterRows.value.map((row) => ({
     ...row,
     rarity: getRosterRarity(row, operatorStatic.value),
@@ -459,11 +496,15 @@ async function uploadManualOperators(): Promise<void> {
   const key = sourceKey.value
   isSavingManual.value = true
   try {
-    await saveManualOperators(targetUid, payload)
+    await saveAkOperators({
+      source: 'custom',
+      subaccountInfo: { subaccountUid: targetUid },
+      operators: payload,
+    })
     const drafts = { ...manualDrafts.value }
     delete drafts[key]
     manualDrafts.value = drafts
-    activeSource.value = 'manual'
+    activeSource.value = target.source
     activeAkUid.value = targetUid
     // 增量保存后读取真正的手动数据，避免把未上传的森空岛条目误当作已保存的手动记录。
     operators.value = []
@@ -471,7 +512,7 @@ async function uploadManualOperators(): Promise<void> {
     createMessage({ text: `已上传 ${payload.length} 名干员的修改`, type: 'success' })
     isLoadingOperators.value = true
     try {
-      const response = await getManualOperators(targetUid)
+      const response = await getAkOperators(target.akUid, target.source)
       operators.value = response.data?.items || []
       sourceLoadError.value = false
     } catch {
@@ -504,7 +545,6 @@ void loadPats()
 void loadOperatorStaticData().then((data) => {
   operatorStatic.value = data
 })
-
 onMounted(() => {
   document.addEventListener('click', handleImportMethodDocumentClick)
   document.addEventListener('keydown', handleImportMethodDocumentKeydown)
@@ -564,15 +604,15 @@ onBeforeUnmount(() => {
       <div v-else class="operator-account-grid">
         <button
           v-for="account in accounts"
-          :key="`${account.source || 'skland'}:${account.akUid}`"
+          :key="`${account.source}:${account.akUid}`"
           class="operator-account-card"
           :class="{
             'operator-account-card-active':
-              account.akUid === activeAkUid && (account.source || 'skland') === activeSource,
+              account.akUid === activeAkUid && account.source === activeSource,
           }"
           type="button"
           :disabled="isSavingManual || isLoadingOperators"
-          @click="viewAccount(account.akUid, account.source || 'skland')"
+          @click="viewAccount(account.akUid, account.source)"
         >
           <span class="operator-account-card-title-row">
             <span class="operator-account-card-title">{{ accountDisplayName(account) }}</span>
@@ -580,8 +620,8 @@ onBeforeUnmount(() => {
               {{ accountChannelName(account) }}
             </span>
           </span>
-          <span v-if="(account.source || 'skland') === 'skland'" class="operator-account-card-subtitle">
-            来自森空岛
+          <span class="operator-account-card-subtitle">
+            {{ account.source === 'skland' ? '来自森空岛' : '个人存档' }}
           </span>
           <span v-if="accountRemark(account)" class="operator-account-card-subtitle">
             {{ accountRemark(account) }}
@@ -603,7 +643,7 @@ onBeforeUnmount(() => {
           <button
             class="operator-account-card operator-account-card-add"
             type="button"
-            aria-label="添加新的子账号"
+            aria-label="添加账号"
             :aria-expanded="isImportMethodMenuOpen"
             aria-controls="operator-account-import-menu"
             @click.stop="toggleImportMethodMenu"
@@ -616,16 +656,7 @@ onBeforeUnmount(() => {
             class="operator-account-import-menu"
             role="menu"
           >
-            <p class="operator-account-import-menu-title">添加子账号</p>
-            <button
-              class="operator-account-import-option"
-              type="button"
-              role="menuitem"
-              :disabled="isSavingManual || isLoadingOperators || isCreatingProfile"
-              @click="openCreateProfile"
-            >
-              创建手动子账号
-            </button>
+            <p class="operator-account-import-menu-title">添加账号</p>
             <RouterLink
               class="operator-account-import-option"
               role="menuitem"
@@ -654,7 +685,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="activeAkUid" class="operator-account-action-bar" aria-label="子账号操作">
+      <div v-if="activeAkUid" class="operator-account-action-bar" aria-label="存档操作">
         <div class="operator-account-action-group">
           <div class="operator-account-token-action">
             <div class="operator-account-token-heading">
@@ -735,7 +766,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="operator-account-action-row">
-            <span class="operator-account-action-label">子账号备注</span>
+            <span class="operator-account-action-label">存档备注</span>
             <div v-if="!isEditingAccountNote" class="operator-account-action-options">
               <span class="operator-account-note-value">{{ activeAccountRemark }}</span>
               <button class="operator-account-action" type="button" @click="startAccountNoteEdit">
@@ -748,7 +779,7 @@ onBeforeUnmount(() => {
                 class="operator-account-note-input"
                 type="text"
                 :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
-                aria-label="子账号备注"
+                aria-label="存档备注"
               />
               <button class="operator-account-action" type="button" @click="confirmAccountNoteEdit">
                 确认
@@ -758,13 +789,14 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <div class="operator-account-action-row">
+          <div v-if="activeSource !== 'skland'" class="operator-account-action-row">
             <button
               class="operator-account-action operator-account-action-danger"
+              :disabled="isSavingManual || isLoadingOperators"
               type="button"
               @click="deleteAccountDialog = true"
             >
-              删除子账号
+              删除存档
             </button>
           </div>
         </div>
@@ -774,11 +806,11 @@ onBeforeUnmount(() => {
     <v-dialog v-model="createProfileDialog" :persistent="isCreatingProfile" max-width="460">
       <v-card rounded="4">
         <form @submit.prevent="submitCreateProfile">
-          <v-card-title>创建手动子账号</v-card-title>
+          <v-card-title>创建个人存档</v-card-title>
           <v-card-text>
             <v-text-field
               v-model="profileSuffix"
-              label="子账号后缀"
+              label="存档后缀"
               :prefix="`${getTclUid()}_`"
               inputmode="numeric"
               maxlength="1"
@@ -790,7 +822,7 @@ onBeforeUnmount(() => {
             />
             <v-text-field
               v-model="profileNote"
-              label="子账号备注（选填）"
+              label="存档备注（选填）"
               :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
               :disabled="isCreatingProfile"
             />
@@ -810,19 +842,25 @@ onBeforeUnmount(() => {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="deleteAccountDialog" max-width="460">
+    <v-dialog v-model="deleteAccountDialog" :persistent="isDeletingProfile" max-width="460">
       <v-card rounded="4">
-        <v-card-title>删除子账号</v-card-title>
+        <v-card-title>删除存档</v-card-title>
         <v-card-text>
-          <p>确认删除选中的子账号？</p>
+          <p>确认删除选中的存档？</p>
           <strong class="operator-delete-target">{{ activeAccountName }}</strong>
         </v-card-text>
         <v-card-actions class="operator-delete-actions">
-          <v-btn variant="text" @click="deleteAccountDialog = false">取消</v-btn>
-          <v-btn variant="text" @click="deleteAccountDialog = false">取消</v-btn>
-          <v-btn color="error" prepend-icon="mdi-delete-outline">确认删除</v-btn>
-          <v-btn variant="text" @click="deleteAccountDialog = false">取消</v-btn>
-          <v-btn variant="text" @click="deleteAccountDialog = false">取消</v-btn>
+          <v-btn variant="text" :disabled="isDeletingProfile" @click="deleteAccountDialog = false">
+            取消
+          </v-btn>
+          <v-btn
+            color="error"
+            prepend-icon="mdi-delete-outline"
+            :loading="isDeletingProfile"
+            @click="submitDeleteProfile"
+          >
+            确认删除
+          </v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -942,15 +980,15 @@ onBeforeUnmount(() => {
                 ></v-switch>
                 <template v-if="isManualEditing && activeSource === 'skland'">
                   <v-select
-                    v-if="manualProfileUids.length"
+                    v-if="customProfileUids.length"
                     v-model="uploadTarget"
-                    label="上传到子账号"
-                    :items="manualProfileUids"
+                    label="上传到存档"
+                    :items="customProfileUids"
                     :disabled="isSavingManual"
                     density="compact"
                     hide-details
                   />
-                  <v-btn v-else variant="text" @click="openCreateProfile">创建手动子账号</v-btn>
+                  <v-btn v-else variant="text" @click="openCreateProfile">创建个人存档</v-btn>
                 </template>
                 <button
                   class="operator-editor-primary"

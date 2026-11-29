@@ -1,6 +1,6 @@
 import { getOperatorEntry, loadOperatorStaticData, type OperatorStaticData } from './operator-table'
 import { requestSkland, type SklandCredential } from '../api/skland-core'
-import type { AkOperatorSaveParams, AkSkinSaveItem } from '../api/user-center/ak-account-api'
+import type { AkSklandOperatorSaveParams, AkSkinSaveItem } from '../api/user-center/ak-account-api'
 
 /**
  * 森空岛（Skland）数据工具类
@@ -65,7 +65,7 @@ function serializePlayerSnapshot(data: Record<string, unknown>): string | undefi
 export async function getPlayerDetails(
   akUid: string,
   credential: SklandCredential,
-): Promise<Pick<AkOperatorSaveParams, 'skins' | 'playerData'>> {
+): Promise<Pick<AkSklandOperatorSaveParams, 'skins' | 'playerData'>> {
   const params = new URLSearchParams({ uid: akUid }).toString()
   const data = await requestSkland<unknown>(PLAYER_INFO_API, params, credential)
   if (!isRecord(data)) return {}

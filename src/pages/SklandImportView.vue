@@ -15,6 +15,7 @@ import { getTclToken } from '../api/user-center/request'
 import type { AkAccountVO } from '../api/user-center/ak-account-api'
 import type { EfAccount } from '../api/user-center/ef-account-api'
 import type {
+  AkDataSource,
   AkImportDestination,
   EfImportDestination,
   GameScope,
@@ -120,7 +121,7 @@ const {
   reset: resetCredential,
 } = credentialState
 
-function akDestinationKey(source: 'skland' | 'manual', akUid: string): string {
+function akDestinationKey(source: AkDataSource, akUid: string): string {
   return `existing:arknights:${source}:${akUid}`
 }
 
@@ -129,7 +130,7 @@ function efDestinationKey(roleId: string, serverId: string): string {
 }
 
 function akDestinationFromAccount(account: AkAccountVO): AkImportDestination {
-  const source = account.source ?? 'skland'
+  const source = account.source
   return {
     game: 'arknights',
     key: akDestinationKey(source, account.akUid),

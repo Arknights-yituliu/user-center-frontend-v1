@@ -63,14 +63,14 @@ function sourceFor(column: (typeof columns.value)[number]): SklandTarget | null 
 }
 
 function destinationTitle(destination: ImportDestination): string {
-  if (destination.kind === 'new') return '新建子账号'
+  if (destination.kind === 'new') return '新建存档'
   if (destination.game === 'arknights') return destination.nickname || destination.akUid
   return destination.nickname || destination.roleId
 }
 
 function destinationMeta(destination: ImportDestination): string {
   if (destination.game === 'arknights') {
-    const source = destination.source === 'manual' ? '手动数据' : '森空岛'
+    const source = destination.source === 'skland' ? '森空岛' : '个人存档'
     return `${destination.akUid} · ${destination.serverName || source}`
   }
   return `roleId ${destination.roleId} · serverId ${destination.serverId || '默认'}`
@@ -205,7 +205,7 @@ function destinationIsMismatched(
             <span v-else>选择一个目标</span>
           </div>
 
-          <p v-if="accountsError" class="si-hint">已有子账号状态暂不可用，仍可选择写入身份。</p>
+          <p v-if="accountsError" class="si-hint">已有存档状态暂不可用，仍可选择写入身份。</p>
           <div class="si-destination-list">
             <button
               v-for="destination in column.destinations"

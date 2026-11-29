@@ -8,8 +8,8 @@
 /** 参与导入的游戏 */
 export type GameScope = 'arknights' | 'endfield'
 
-/** 明日方舟数据来源；手动版与森空岛版是两种不同的账号来源。 */
-export type AkDataSource = 'skland' | 'manual'
+/** 森空岛使用 skland，个人存档使用账号列表返回的建档平台。 */
+export type AkDataSource = string
 
 /** 从游戏数据页带入导入页的明日方舟目标。 */
 export interface ArknightsImportTarget {
@@ -28,19 +28,19 @@ export interface EndfieldImportTarget {
 /** 导入页 URL 上携带的指定目标。 */
 export type GameDataImportTarget = ArknightsImportTarget | EndfieldImportTarget
 
-/** 导入时实际写入的明日方舟云端子账号。 */
+/** 导入时实际写入的明日方舟云端存档。 */
 export interface AkImportDestination {
   game: 'arknights'
   key: string
   kind: 'existing' | 'new'
-  source?: AkDataSource
+  source: AkDataSource
   akUid: string
   nickname: string
   serverName: string
   channelMasterId: string
 }
 
-/** 导入时实际写入的终末地云端子账号。 */
+/** 导入时实际写入的终末地云端存档。 */
 export interface EfImportDestination {
   game: 'endfield'
   key: string

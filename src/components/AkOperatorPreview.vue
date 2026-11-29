@@ -2,9 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import {
   getAkOperators,
-  getManualOperators,
   saveAkOperators,
-  saveManualOperators,
   type AkOperatorVO,
 } from '../api/user-center/ak-account-api'
 import type { ArknightsImportTarget } from '../types/skland-import'
@@ -141,7 +139,7 @@ const badgeBase = `${import.meta.env.BASE_URL}image/survey/`
 async function readAccount(account?: ArknightsImportTarget): Promise<AkOperatorVO[]> {
   if (!account) return []
   const { source, akUid } = account
-  const response = await (source === 'skland' ? getAkOperators(akUid) : getManualOperators(akUid))
+  const response = await getAkOperators(akUid, source)
   return response.data?.items ?? []
 }
 
@@ -168,8 +166,12 @@ async function uploadOperators(): Promise<void> {
   emit('uploading', true)
   try {
     const { data } = await (destination.source === 'skland'
-      ? saveAkOperators({ playerInfo: { akUid: destination.akUid }, operators })
-      : saveManualOperators(destination.akUid, operators))
+      ? saveAkOperators({ source: 'skland', playerInfo: { akUid: destination.akUid }, operators })
+      : saveAkOperators({
+          source: 'custom',
+          subaccountInfo: { subaccountUid: destination.akUid },
+          operators,
+        }))
     const { createdCount, updatedCount, unchangedCount } = data
     createMessage({
       text: `已上传到存档 ${destination.akUid}，新增 ${createdCount}、更新 ${updatedCount}、未变化 ${unchangedCount}`,

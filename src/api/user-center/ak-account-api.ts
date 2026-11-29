@@ -1,3 +1,4 @@
+import type { AkDataSource } from '../../types/skland-import'
 import { getTclToken, tclRequest, type TclResponse } from './request'
 
 /**
@@ -16,8 +17,8 @@ export interface AkAccountVO {
   nickName?: string | null
   /** 渠道名称；未同步时可能为空 */
   channelName?: string | null
-  /** 数据来源；旧接口未提供时视为森空岛自动导入 */
-  source?: 'skland' | 'manual'
+  /** 数据来源，个人存档的 akUid 为完整存档 UID */
+  source: AkDataSource
   /** 个人存档备注 */
   note?: string | null
   /** 是否为用户设置的默认数据来源 */
@@ -116,7 +117,8 @@ export interface AkSkinSaveItem {
 }
 
 /** 保存请求体（POST /user/ak-accounts/operators/save） */
-export interface AkOperatorSaveParams {
+export interface AkSklandOperatorSaveParams {
+  source: 'skland'
   playerInfo: {
     /** 目标游戏账号 UID，不超过 32 位可见 ASCII 字符；当前用户首次上传即建立绑定关系 */
     akUid: string
@@ -133,6 +135,20 @@ export interface AkOperatorSaveParams {
   skins?: AkSkinSaveItem[]
   /** 筛选后的角色快照，序列化为 JSON 字符串。 */
   playerData?: string
+}
+
+interface AkCustomOperatorSaveParams {
+  source: 'custom'
+  subaccountInfo: { subaccountUid: string }
+  operators: (AkOperatorSaveItem & { owned: number })[]
+}
+
+export type AkOperatorSaveParams = AkSklandOperatorSaveParams | AkCustomOperatorSaveParams
+
+export interface AkProfileCreateResultVO {
+  subaccountUid: string
+  /** 建档平台标识 */
+  source: string
 }
 
 /** 保存结果（POST /user/ak-accounts/operators/save） */
@@ -165,57 +181,40 @@ export function listAkAccounts(): Promise<TclResponse<AkAccountVO[]>> {
 }
 
 /**
- * 全量读取某游戏账号的干员数据（GET /user/ak-accounts/operators，需登录）
+ * 读取指定游戏账号或个人存档的全部干员（GET /user/ak-accounts/operators，需登录）
  * 读取前服务端会核对归属，星级筛选由调用方完成
- * @param akUid 游戏账号 UID（必须属于当前登录用户）
+ * @param akUid 当前用户的游戏账号 UID 或完整存档 UID
+ * @param source 账号数据来源
  * @returns 该账号的全部干员记录
  */
-export function getAkOperators(akUid: string): Promise<TclResponse<AkOperatorListVO>> {
+export function getAkOperators(
+  akUid: string,
+  source: AkDataSource,
+): Promise<TclResponse<AkOperatorListVO>> {
   return tclRequest<AkOperatorListVO>({
     method: 'GET',
-    url: `/user/ak-accounts/operators?akUid=${encodeURIComponent(akUid)}&source=skland`,
+    url: `/user/ak-accounts/operators?akUid=${encodeURIComponent(akUid)}&source=${encodeURIComponent(source)}`,
     token: getTclToken(),
   })
 }
 
-/** 创建当前用户的个人存档，source 默认为 manual。 */
+/** 创建或获取当前用户的个人存档，建档平台使用后端默认值 custom。 */
 export function createAkProfile(
-  profileUid: string,
-  source = 'manual',
+  subaccountUid: string,
   note?: string,
-): Promise<TclResponse<void>> {
-  return tclRequest<void>({
+): Promise<TclResponse<AkProfileCreateResultVO>> {
+  return tclRequest<AkProfileCreateResultVO>({
     method: 'POST',
     url: '/user/ak-accounts/profiles',
-    data: { profileUid, source, note },
+    data: { subaccountUid, note },
     token: getTclToken(),
   })
 }
 
-/** 按完整存档 UID 读取手动版干员数据。 */
-export function getManualOperators(profileUid: string): Promise<TclResponse<AkOperatorListVO>> {
-  return tclRequest<AkOperatorListVO>({
-    method: 'GET',
-    url: `/user/ak-accounts/operators?akUid=${encodeURIComponent(profileUid)}&source=manual`,
-    token: getTclToken(),
-  })
-}
-
-/**
- * 保存当前用户的手动修改版干员数据（POST /user/ak-accounts/manual-operators/save，需登录）
- * - 传入的干员有则按属性比较后更新、无则新增，未传入的不处理也不删除
- * - 数值字段省略 / null / 空串都按 0 落库（不表示沿用旧值），因此更新单个字段也要带上整行数值
- * @param operators 干员记录数组，不能为空
- * @returns 新增 / 更新 / 未变化 的记录数
- */
-export function saveManualOperators(
-  profileUid: string,
-  operators: AkOperatorSaveItem[],
-): Promise<TclResponse<AkOperatorSaveResultVO>> {
-  return tclRequest<AkOperatorSaveResultVO>({
-    method: 'POST',
-    url: '/user/ak-accounts/manual-operators/save',
-    data: { profileUid, operators },
+export function deleteAkProfile(subaccountUid: string): Promise<TclResponse<void>> {
+  return tclRequest<void>({
+    method: 'DELETE',
+    url: `/user/ak-accounts/profiles?subaccountUid=${encodeURIComponent(subaccountUid)}`,
     token: getTclToken(),
   })
 }
@@ -225,7 +224,7 @@ export function saveManualOperators(
  * - 已存在的干员按属性比较后更新，不存在则新增；请求中未出现的干员不会被删除
  * - 同一游戏账号 2 秒内只接受一次保存，命中限流返回 code=30006（等待秒数见 data.retryAfterSeconds）
  * - 保存冲突返回 code=40004，调用方重试整个请求即可
- * @param params 请求体（playerInfo 中的 UID、渠道、昵称 + operators）
+ * @param params 森空岛使用 playerInfo，个人存档使用 subaccountInfo
  * @returns 新增 / 更新 / 未变化 的记录数，三项之和等于本次传入的干员数
  */
 export function saveAkOperators(
