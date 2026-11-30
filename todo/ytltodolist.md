@@ -1,30 +1,130 @@
 # 酸橙云用户中心本地待办
 
-> 路径按 2026-11-29 当前代码核对。已完成事项移到“已完成”；后端契约或产品规则未确认的事项仍保留。无法确定归属的文件不强行填写。
+> 核对日期：2026-11-30。以下内容按当前前端代码整理，重点标出后端需要调整或确认的具体页面、组件、函数和接口。
+>
+> 标记说明：`[推测]` 表示前端无法从现有代码确认的接口路径、字段名或业务规则，只作为待后端确认的方向，不应直接视为已确定契约。
 
-## 待办
+## 待后端调整或确认
 
-- [ ] `src/pages/GameDataView.vue` / `src/api/user-center/ak-account-api.ts`：为已有子账号的“备注”编辑接入持久化 API。当前点击“确认”只更新页面内的临时状态，刷新后会丢失；创建手动子账号时保存备注已完成。页面显示的游戏昵称 `nickName` 是后端返回字段，目前没有编辑控件，是否也需要支持修改需另行确认。
-- [ ] `src/api/user-center/ak-account-api.ts` / `src/pages/GameDataView.vue`：确认账号列表接口必须保证 `akUid` 非空；如果缺失，后端需要返回可区分的稳定身份或明确错误，前端需避免用空 UID 生成重复 `accountKey`，并定义仅展示或禁用操作的兜底行为。
-- [ ] `src/api/user-center/ak-account-api.ts` / `src/pages/GameDataView.vue`：后端仍需确认并支持手动游戏档案的稳定 UID 分配。当前前端已移除创建弹窗，创建前刷新档案列表并从当前用户 UID 加 `0` 到 `9` 中选择首个未占用且不超长的 `profileUid`；仍存在后缀数量上限、并发创建冲突和请求超时后结果不确定等问题，建议后端允许省略 `profileUid` 后原子生成并返回新档案 UID。
-- [ ] `src/api/user-center/ak-account-api.ts` / `src/pages/GameDataView.vue`：确认 `/user/ak-accounts/manual-operators/save` 是否允许直接使用当前游戏档案 UID 作为 `profileUid`，以支持在当前档案内直接保存干员手动修改。前端已移除“上传目标档案”选择并改为提交当前档案 UID；如果接口仍只接受独立手动档案 UID，后端需调整保存接口契约或提供等价的当前档案保存能力。
-- [ ] `src/utils/maa-operbox.ts` / `tests/maa-operbox.test.mjs`：确认并固化 MAA JSON 的正式兼容范围与异常规则。当前仅支持顶层数组、`id`、布尔值 `own` 及已实现的练度字段。
-- [ ] `src/pages/GameDataImportView.vue`：确认当前 MAA JSON 导入是否只保持“明日方舟、单个文件、一次上传到一个所选存档”的范围；若需要支持终末地或通用 JSON，再定义新的数据结构和后端契约。
-- [ ] `src/pages/GameDataImportView.vue`：实现“第三方授权”功能：补齐授权对象、权限范围、数据读写流程及对应后端 API。当前页只有说明文字。
-- [ ] `src/pages/SklandImportView.vue` / `src/api/skland-ak-adapter.ts`：确认明日方舟手动数据来源是否允许通过森空岛更新。当前页面允许尝试并显示警告，业务规则仍未确认。
-- [ ] `src/pages/SklandImportView.vue` / `src/api/skland-ak-adapter.ts` / `tests/skland-import.test.mjs`：确认现有保存接口是否有意允许把森空岛来源数据写入同游戏的不同酸橙云目标身份。当前前端已支持选择不同写入目标，后端意图仍未确认。
-- [ ] `src/pages/SklandImportView.vue` / `src/api/skland-ak-adapter.ts` / `src/api/user-center/ak-account-api.ts`：确认明日方舟保存时 `manual` 与 `skland` 目标记录的选择规则，以及 `source` 是否需要进入保存契约。当前保存参数未包含 `source`，手动数据使用独立读写路径。
-- [ ] `src/api/skland-ef-adapter.ts` / `src/api/skland-endfield-api.ts` / `src/api/user-center/ef-account-api.ts`：确认终末地来源 `roleId` 与目标 `roleId` / `serverId` 不同时，保存接口如何处理 `playerData` 内的身份字段。当前读取按来源角色校验，保存按目标身份写入，`playerData` 未见重写。
-- [ ] `src/api/user-center/ef-account-api.ts` / `src/pages/EndfieldGameDataView.vue` / `src/api/skland-ef-adapter.ts`：终末地云端账号当前缺少用于标识或认证森空岛来源的字段；需要后端补充来源字段及接口契约，前端再增加来源展示与区分。
-- [ ] `src/pages/GameDataView.vue` / `src/api/user-center/ak-account-api.ts`：修复并接入删除子账号链路。当前点击“确认删除”无反应，按钮没有提交处理，删除 API 也未接入。
-- [ ] `src/components/OperatorRosterTable.vue` / `public/data/operator/`：补充实际明日方舟职业图标素材并替换职业信息中的圆角矩形占位方块。当前只找到职业文字静态表，实际图标素材缺失，资源归属待确认。
+### 1. 游戏档案备注需要持久化
 
-## 已完成
+- 页面：`/gamedata/arknights`，`src/pages/GameDataView.vue`
+- 组件位置：档案操作区的“档案备注”行，模板中的 `.operator-account-note-editor`；当前没有独立 Vue 子组件。
+- 前端函数：`startAccountNoteEdit`、`confirmAccountNoteEdit`、`cancelAccountNoteEdit`、`accountRemark`。
+- 当前行为：`confirmAccountNoteEdit` 只更新 `accountNotes` 内存对象，刷新页面、重新读取档案列表或重新进入页面后会丢失。
+- 现有接口：`src/api/user-center/ak-account-api.ts` 当前只有 `GET /user/ak-accounts`、`GET /user/ak-accounts/operators`、`POST /user/ak-accounts/profiles`、`DELETE /user/ak-accounts/profiles` 和 `POST /user/ak-accounts/operators/save`，没有档案备注更新函数。
+- 后端需要：提供已有游戏档案备注的更新能力，并保证 `GET /user/ak-accounts` 返回的 `AkAccountVO.note` 是保存后的值。
+- `[推测]` 更新接口的 HTTP 方法、路径、请求字段，以及是否允许修改 `skland` 来源档案的备注，现有前端无法确认，需要后端明确。
+- 说明：`createAkProfile` 的前端类型虽然保留了可选 `note` 参数，但当前“手动创建游戏档案”流程不再弹窗填写备注；这不能视为“备注编辑已完成”。
 
-- [x] `src/pages/GameDataView.vue` / `src/pages/EndfieldGameDataView.vue` -> `src/pages/GameDataImportView.vue` -> `src/pages/SklandImportView.vue` -> `src/api/skland-ak-adapter.ts` / `src/api/skland-ef-adapter.ts`：已接入“通过森空岛更新”的读取与保存链路，明日方舟和终末地均有对应保存 API 调用。
-- [x] `src/pages/GameDataImportView.vue` / `src/components/AkOperatorPreview.vue` / `src/utils/maa-operbox.ts` / `src/api/user-center/ak-account-api.ts`：已实现明日方舟 MAA JSON 的读取、解析、练度合并预览，以及上传到所选存档；当前不包含终末地或通用 JSON 导入。
-- [x] `src/pages/GameDataView.vue` / `src/api/user-center/ak-account-api.ts`：已支持创建手动子账号时填写并保存备注。
+### 2. 明日方舟档案身份字段必须稳定且可区分
+
+- 页面：`/gamedata/arknights`、`/gamedata-import`。
+- 前端定位：`src/api/user-center/ak-account-api.ts` 的 `AkAccountVO`；`src/pages/GameDataView.vue` 的 `accountKey`、`activeAccount`、账号卡片；`src/pages/GameDataImportView.vue` 的 `jsonAccountOptions`、`routeAccountKey`；`src/pages/SklandImportView.vue` 的 `akDestinationFromAccount`、`akDestinationKey`。
+- 现有接口：`GET /user/ak-accounts`、`GET /user/ak-accounts/operators?akUid=...&source=...`。
+- 当前前端依赖：档案唯一键使用 `${source}:${akUid}`；路由、选择框、干员读取和导入目标都会同时携带 `source` 与 `akUid`。
+- 后端需要确认或保证：
+  - `akUid` 非空、稳定，并且能够区分游戏账号和个人档案。
+  - `source` 非空、稳定；同一个用户下 `(source, akUid)` 不重复。
+  - 账号列表、干员读取接口和保存接口对同一档案使用一致的 `source`。
+  - 缺少身份字段时返回明确业务错误，而不是返回会让前端生成重复卡片的空值。
+- `[推测]` 前端兼容代码和测试数据中出现过 `skland`、`custom`、`third_party` 等来源值，但完整来源枚举、是否允许其他第三方值以及个人档案的正式来源名，必须以后端实际契约为准。
+
+### 3. 手动游戏档案的 UID 分配不应由前端猜测
+
+- 页面：`/gamedata/arknights`、`/gamedata-import?tab=json`。
+- 前端定位：`src/pages/GameDataView.vue` 的 `nextManualProfileUid`、`createManualProfile`；`src/pages/GameDataImportView.vue` 的 `prepareSaveAsProfile`。
+- 现有接口：`POST /user/ak-accounts/profiles`，当前请求体为 `{ subaccountUid, note? }`，返回 `subaccountUid` 和 `source`。
+- 当前行为：前端先读取 `GET /user/ak-accounts`，再从 `${当前用户 UID}_0` 到 `${当前用户 UID}_9` 中寻找未占用后缀，之后把选中的 UID 提交给后端。MAA JSON 的“另存为新存档”使用同一套逻辑。
+- 当前问题：存在 0-9 数量上限；两个页面同时创建时可能竞争同一个后缀；请求超时后无法确定档案是否已经创建；前端还假定新档案返回的 `source` 为 `custom`。
+- 后端需要：支持服务端原子分配稳定的个人档案 UID，并在创建成功后返回最终 UID；同时明确重复请求的幂等或冲突行为。
+- `[推测]` 推荐由后端允许省略 `subaccountUid` 后自动分配，或提供独立的“创建下一个可用档案”语义；具体请求字段、兼容旧客户端的方式和 UID 生成规则需后端确定。
+
+### 4. 干员手动编辑的保存目标与来源契约需要统一
+
+- 页面：`/gamedata/arknights`。
+- 组件：`src/components/OperatorRosterTable.vue` 负责发出字段修改事件；`src/pages/GameDataView.vue` 的手动编辑工具栏和 `uploadManualOperators` 负责汇总并提交。
+- 现有接口：`POST /user/ak-accounts/operators/save`，个人档案当前使用 `{ source: 'custom', subaccountInfo: { subaccountUid }, operators }`。
+- 当前行为：编辑只保存在当前页面的临时草稿中，点击“保存并上传”时把当前档案 UID 作为 `subaccountInfo.subaccountUid` 提交；当前请求固定使用 `source: 'custom'`，并且不再让用户选择“上传目标档案”。
+- 需要后端确认：
+  - 当前查看的是 `source === 'skland'` 的档案时，是否允许用同一个 UID 走 `source: 'custom'` 保存。
+  - 如果不允许，是否应由接口支持“向当前档案保存手动字段”，或返回明确的来源冲突错误。
+  - 保存后用 `GET /user/ak-accounts/operators?akUid=...&source=...` 读取时，能否读取到本次保存的数据。
+- `[推测]` 如果森空岛档案与个人手动档案必须严格分离，后端可能需要新增显式的目标来源字段或单独的保存接口；字段名和接口形状目前不能从前端确定。
+
+### 5. MAA JSON 导入的保存契约和边界需要固化
+
+- 页面：`/gamedata-import?tab=json`，`src/pages/GameDataImportView.vue`。
+- 组件：`src/components/AkOperatorPreview.vue` 负责读取目标档案、合并预览和触发“覆盖所选存档/另存为新存档”；`src/utils/maa-operbox.ts` 负责本地解析和练度合并。
+- 当前前端范围：只接受 MAA“干员识别”导出的顶层 JSON 数组；每项要求 `id` 和布尔值 `own`，只导入 `own === true` 的干员；`elite`、`level`、`potential`、`rarity`、`mainSkillLevel`、`skills`、`equips` 为可选字段；与云端记录按字段取较高值。
+- 现有接口：覆盖已有档案和另存为新档案最终都调用 `POST /user/ak-accounts/operators/save`；读取预览调用 `GET /user/ak-accounts/operators`。
+- 需要后端确认：
+  - `source: 'skland'` 请求只带 `playerInfo.akUid` 和干员字段时，是否保留已有昵称、渠道等字段，不因缺省字段而清空。
+  - `source: 'custom'` 请求的 `subaccountInfo.subaccountUid` 是否可以写入所有由账号列表返回的非森空岛档案。
+  - 未知干员 ID、重复 ID、空干员数组、字段越界和重复上传时的错误码与幂等规则。
+  - `createdCount`、`updatedCount`、`unchangedCount` 三个返回值的定义是否长期稳定。
+- `[推测]` 当前解析和合并本身是前端逻辑，不需要新增后端解析接口；后端主要需要确认保存接口对这些已合并字段的正式兼容范围。如果后端准备支持终末地或通用 JSON，应另定义数据结构和接口，不要复用当前 MAA 契约。
+
+### 6. “第三方授权”页签目前没有可用的授权链路
+
+- 页面：`/gamedata-import` 的“第三方授权”页签，`src/pages/GameDataImportView.vue`。
+- 当前组件状态：只有一段说明文字，没有授权对象选择、权限范围选择、确认操作或请求函数。
+- 相关现有页面：`classic-pages/account/consent.vue` 是既有 OAuth 授权确认页，但当前数据导入页没有把它们连接起来。
+- 后端需要：明确第三方应用身份、授权范围、授权记录、撤销规则和回调/跳转协议，并提供对应接口或复用现有 OAuth 接口。
+- `[推测]` 当前前端无法判断这是要复用 OAuth 授权，还是要新增“允许其他应用管理全部酸橙云数据”的专用授权模型，因此不能直接写死接口路径或权限字段。
+
+### 7. 森空岛明日方舟来源与酸橙云写入目标的跨档案规则需要确认
+
+- 页面：`/gamedata-import` 内嵌的 `src/pages/SklandImportView.vue`。
+- 前端定位：`akDestinations`、`destinationMatchesSource`、`recommendedDestinationKey`、`onSelectDestination`；导入执行由 `src/api/skland-ak-adapter.ts` 的 `importAkData` 完成。
+- 现有接口：森空岛读取使用森空岛接口；酸橙云写入统一调用 `POST /user/ak-accounts/operators/save`。
+- 当前行为：默认优先匹配同 UID 的 `skland` 档案；页面也允许把森空岛来源数据写入已有的个人档案或其他非 `skland` 档案。写入个人档案时只提交干员记录，写入 `skland` 档案时还会提交 `playerInfo`、皮肤和角色快照（若读取成功）。
+- 需要后端确认：
+  - 当前登录用户是否可以把自己森空岛账号的数据写入另一个酸橙云档案 UID。
+  - 跨来源写入是否需要保留“数据来自森空岛”的审计/来源字段。
+  - `playerInfo.akUid` 是目标 UID 还是来源 UID，接口是否允许前端只提交目标 UID。
+  - 目标档案来源不匹配时应拒绝、创建新档案，还是更新现有档案。
+- `[推测]` 如果后端不允许跨档案写入，应提供明确错误码和可展示的原因；不能只依赖前端隐藏目标选项来保证数据安全。
+
+### 8. 终末地档案缺少森空岛来源认证字段
+
+- 页面：`/gamedata/endfield`、`/gamedata-import` 的森空岛导入流程。
+- 前端定位：`src/api/user-center/ef-account-api.ts` 的 `EfAccount`；`src/pages/EndfieldGameDataView.vue` 的账号卡片和详情；`src/pages/SklandImportView.vue` 的终末地目标列表；`src/api/skland-ef-adapter.ts` 的 `importEfData`。
+- 现有接口：`GET /user/ef-accounts` 当前返回 `roleId`、`serverId`、`createTime`、`updateTime`；`POST /user/ef-accounts/player-data/save` 当前只提交 `roleId`、`serverId`、`serverType`、`serverName`、`nickName`、`playerData`。
+- 当前问题：前端没有字段可以区分该终末地档案是否经过森空岛来源认证，也无法在终末地档案卡片上显示来源标记。
+- 后端需要：在终末地档案查询和保存契约中提供稳定的来源/认证状态，并明确该状态的生成、更新和失效规则。
+- `[推测]` 字段可能被命名为 `source`、`authSource` 或其他名称，前端不能自行决定；后端还需确认来源是档案级字段还是每次导入记录级字段。
+
+### 9. 终末地来源角色与写入目标角色的身份一致性需要确认
+
+- 页面：`/gamedata-import` 的终末地森空岛导入流程。
+- 前端定位：`src/api/skland-ef-adapter.ts` 的 `importEfData`；`src/api/skland-endfield-api.ts` 的 `getEndfieldCardDetail`。
+- 当前行为：森空岛读取使用来源角色的 `roleId`、`serverId`，并校验返回数据中的 `base.roleId`；随后保存时使用用户选择的目标 `roleId`、`serverId`。如果来源角色和目标角色不同，`playerData` 内部仍可能保留来源角色的身份字段。
+- 现有接口：`POST /user/ef-accounts/player-data/save`。
+- 后端需要确认：跨角色写入是否允许；若允许，后端是否重写或拆分 `playerData` 内的身份字段；若不允许，应返回明确的身份不匹配错误。
+- `[推测]` 更稳妥的契约可能是由后端保存“来源角色身份”和“目标档案身份”两个字段，或在写入前校验二者一致，但具体方案需后端决定。
+
+### 10. 终末地账号列表的基础身份字段需要稳定
+
+- 页面：`/gamedata/endfield`、`/gamedata-import`。
+- 前端定位：`src/pages/EndfieldGameDataView.vue` 的 `accountKey`；`src/pages/SklandImportView.vue` 的 `efDestinationKey`、`efDestinationFromAccount`。
+- 现有接口：`GET /user/ef-accounts`、`GET /user/ef-accounts/player-data?roleId=...&serverId=...`。
+- 后端需要保证：`roleId` 和 `serverId` 非空、稳定，并且同一用户下 `(serverId, roleId)` 唯一；列表、详情和保存接口对同一角色使用一致的身份组合。
+- `[推测]` 如果未来同一角色允许多个来源或多份档案，现有 `(serverId, roleId)` 复合键将不够区分，届时需要增加档案 ID或来源字段，具体是否需要由后端数据模型决定。
+
+## 前端待办（不依赖后端）
+
+- `src/components/OperatorRosterTable.vue`：补充实际明日方舟职业图标，并替换职业信息中的圆角矩形占位元素；相关资源目录为 `public/data/operator/`。这是前端资源问题，不应归入后端待办。
+- `src/pages/GameDataView.vue`：`accountDisplayName` 当前只按“昵称 -> UID”回退；如果继续采用此前确定的“昵称 -> akUid -> note -> 未命名干员档案”显示规则，需要把档案备注纳入显示函数，并处理 UID 和昵称均为空的情况。
+
+## 已完成或已从未完成项中移除
+
+- [x] `src/pages/GameDataView.vue:submitDeleteProfile` 已调用 `src/api/user-center/ak-account-api.ts:deleteAkProfile`，对应接口为 `DELETE /user/ak-accounts/profiles?subaccountUid=...`；删除弹窗的确认按钮已有提交处理。后续只需在测试环境验证后端实际返回，不再作为“前端未接入删除 API”的待办。
+- [x] `src/pages/GameDataView.vue:createManualProfile` 已取消创建弹窗，点击菜单后直接创建手动游戏档案；UID 后缀分配的后端改进仍见第 3 项。
+- [x] `src/pages/GameDataView.vue` 的手动编辑草稿只保留在当前编辑状态，点击“保存并上传”才提交，点击“取消修改”或切换档案会丢弃未保存内容；筛选和分页不会缩小上传范围。保存目标契约仍见第 4 项。
+- [x] `src/pages/GameDataImportView.vue`、`src/components/AkOperatorPreview.vue`、`src/utils/maa-operbox.ts` 已实现明日方舟 MAA JSON 的读取、解析、合并预览和上传；当前范围不包含终末地或通用 JSON。接口边界仍见第 5 项。
+- [x] `src/pages/GameDataImportView.vue`、`src/pages/SklandImportView.vue`、`src/api/skland-ak-adapter.ts`、`src/api/skland-ef-adapter.ts` 已接入森空岛读取和酸橙云保存链路；来源与目标的后端规则仍见第 7-9 项。
 
 ## 已替代
 
-- `src/pages/GameDataImportView.vue`：原先按 JSON 内 `game`、`akUid`、`roleId`、`serverId` 自动识别游戏身份，并处理 URL 目标冲突的方案，已被当前 MAA 专用导入流程替代。现在 JSON 是 MAA 干员数组，目标存档由页面选择；若重新支持通用或终末地 JSON，应新建对应待办。
+- `src/pages/GameDataImportView.vue`：原先按 JSON 内 `game`、`akUid`、`roleId`、`serverId` 自动识别游戏身份，并处理 URL 目标冲突的方案，已被当前 MAA 专用导入流程替代。现在 JSON 是 MAA 干员数组，目标档案由页面选择；若重新支持通用或终末地 JSON，应新建对应待办。
