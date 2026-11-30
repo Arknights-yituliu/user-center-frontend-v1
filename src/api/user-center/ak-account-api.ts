@@ -138,7 +138,8 @@ export interface AkSklandOperatorSaveParams {
 }
 
 interface AkCustomOperatorSaveParams {
-  source: 'custom'
+  /** 目标个人存档在账号列表中返回的来源。 */
+  source: AkDataSource
   subaccountInfo: { subaccountUid: string }
   operators: (AkOperatorSaveItem & { owned: number })[]
 }

@@ -226,7 +226,7 @@ async function uploadOperators(mode: UploadMode, rows: AkOperatorVO[]): Promise<
     const { data } = await saveAkOperators(
       source === 'skland'
         ? { source: 'skland', playerInfo: { akUid }, operators }
-        : { source: 'custom', subaccountInfo: { subaccountUid: akUid }, operators },
+        : { source, subaccountInfo: { subaccountUid: akUid }, operators },
     )
     if (source !== 'skland' && akUid === pendingSaveAsUid.value) pendingSaveAsUid.value = ''
     if (mode === 'save-as') selectedJsonKey.value = `${source}:${akUid}`

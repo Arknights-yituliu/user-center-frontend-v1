@@ -109,7 +109,7 @@ export async function importAkData(
     const saved = await saveAkOperators(
       custom
         ? {
-            source: 'custom',
+            source: destination.source,
             subaccountInfo: { subaccountUid: destination.akUid },
             operators: warehouse.operators.map((operator) => ({ ...operator, owned: 1 })),
           }

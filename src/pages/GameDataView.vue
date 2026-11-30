@@ -101,6 +101,7 @@ const isSavingManual = ref(false)
 const canStartManualEditing = computed(
   () =>
     Boolean(getTclUid()) &&
+    activeSource.value !== 'skland' &&
     Object.keys(operatorStatic.value.operators).length > 0 &&
     !isLoadingAccounts.value &&
     !isLoadingOperators.value &&
@@ -591,7 +592,7 @@ async function uploadManualOperators(): Promise<void> {
   isSavingManual.value = true
   try {
     await saveAkOperators({
-      source: 'custom',
+      source,
       subaccountInfo: { subaccountUid: targetUid },
       operators: payload,
     })

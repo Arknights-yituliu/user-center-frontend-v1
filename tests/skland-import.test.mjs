@@ -342,7 +342,7 @@ test('Arknights imports into a third-party profile through the unified upload en
   const data = JSON.parse(JSON.stringify(upload.config.data))
   assert.equal(upload.url, '/user/ak-accounts/operators/save')
   assert.deepEqual(Object.keys(data).sort(), ['operators', 'source', 'subaccountInfo'])
-  assert.equal(data.source, 'custom')
+  assert.equal(data.source, 'third_party')
   assert.deepEqual(data.subaccountInfo, { subaccountUid: '12345_1' })
   assert.equal(data.operators[0].owned, 1)
   assert.equal(data.operators[0].id, 'char_002_amiya')

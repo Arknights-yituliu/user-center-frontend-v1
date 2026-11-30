@@ -258,6 +258,6 @@ test('MAA overwrite writes directly to the selected profile', async () => {
   await upload('overwrite', uploadRows)
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], 'save')
-  assert.equal(calls[0][1].source, 'custom')
+  assert.equal(calls[0][1].source, 'third_party')
   assert.deepEqual(calls[0][1].subaccountInfo, { subaccountUid: '12345_2' })
 })
