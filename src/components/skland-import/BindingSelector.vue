@@ -13,8 +13,6 @@ import {
   type SklandTarget,
 } from '../../types/skland-import'
 
-const SKIP_DESTINATION_KEY = 'skip'
-
 const props = defineProps<{
   akTargets: AkTarget[]
   efTargets: EfTarget[]
@@ -63,7 +61,7 @@ function sourceFor(column: (typeof columns.value)[number]): SklandTarget | null 
 }
 
 function destinationTitle(destination: ImportDestination): string {
-  if (destination.kind === 'new') return '新建存档'
+  if (destination.kind === 'new') return '新建游戏档案'
   if (destination.game === 'arknights') return destination.nickname || destination.akUid
   return destination.nickname || destination.roleId
 }
@@ -77,7 +75,7 @@ function destinationMeta(destination: ImportDestination): string {
 }
 
 function isMatching(source: SklandTarget | null, destination: ImportDestination): boolean {
-  if (!source || source.game !== destination.game) return false
+  if (!source || destination.kind !== 'existing' || source.game !== destination.game) return false
   if (source.game === 'arknights' && destination.game === 'arknights') {
     return source.akUid === destination.akUid && destination.source === 'skland'
   }
@@ -87,29 +85,29 @@ function isMatching(source: SklandTarget | null, destination: ImportDestination)
   return false
 }
 
-function recommendedDestination(column: (typeof columns.value)[number]): ImportDestination | null {
+function strictMatchingDestination(
+  column: (typeof columns.value)[number],
+): ImportDestination | null {
+  if (props.accountsLoading || props.accountsError) return null
   const source = sourceFor(column)
   if (!source) return null
 
-  const matching = column.destinations.filter((destination) => isMatching(source, destination))
-  return (
-    matching.find(
-      (destination) =>
-        destination.kind === 'existing' &&
-        destination.game === 'arknights' &&
-        destination.source === 'skland',
-    ) ??
-    matching.find((destination) => destination.kind === 'existing') ??
-    matching.find((destination) => destination.kind === 'new') ??
-    null
-  )
+  return column.destinations.find((destination) => isMatching(source, destination)) ?? null
 }
 
 function isRecommended(
   column: (typeof columns.value)[number],
   destination: ImportDestination,
 ): boolean {
-  return recommendedDestination(column)?.key === destination.key
+  return strictMatchingDestination(column)?.key === destination.key
+}
+
+function isDestinationLocked(
+  column: (typeof columns.value)[number],
+  destination: ImportDestination,
+): boolean {
+  const matching = strictMatchingDestination(column)
+  return Boolean(matching && matching.key !== destination.key)
 }
 
 function destinationBadge(
@@ -147,16 +145,12 @@ function destinationIsMismatched(
               <img class="si-column-icon" :src="column.icon" alt="" aria-hidden="true" />
               <strong>{{ column.title }}</strong>
             </span>
-            <span>{{ column.targets.length }} 个森空岛来源 · {{ column.unit }}</span>
           </div>
-          <span v-if="column.selectedDestinationKey === SKIP_DESTINATION_KEY" class="si-skip-label">
-            已跳过
-          </span>
         </div>
 
         <div class="si-selection-layer">
           <div class="si-layer-head">
-            <strong>森空岛来源</strong>
+            <strong>账号列表</strong>
             <span v-if="loading">正在读取…</span>
             <span v-else>{{ column.targets.length }} 个账号</span>
           </div>
@@ -170,28 +164,37 @@ function destinationIsMismatched(
               v-for="target in column.targets"
               :key="target.key"
               type="button"
-              class="si-source-option"
+              class="si-source-option si-destination-option"
               :class="{ 'is-active': column.selectedSourceKey === target.key }"
               :aria-pressed="column.selectedSourceKey === target.key"
               :disabled="loading"
               @click="emit('selectSource', column.game, target.key)"
             >
-              <span class="si-source-option-body">
-                <span class="si-source-option-name">
+              <span class="si-destination-radio" aria-hidden="true"></span>
+              <span class="si-destination-body">
+                <span class="si-destination-name">
                   {{ target.nickname || targetUidText(target) }}
                   <span v-if="target.isDefault" class="si-badge">森空岛默认</span>
                 </span>
-                <span class="si-source-option-meta">
+                <span class="si-destination-meta">
                   {{ targetUidText(target) }} ·
                   {{ target.serverName || (target.game === 'endfield' ? target.serverId : '默认') }}
                 </span>
               </span>
-              <span
-                v-if="column.selectedSourceKey === target.key"
-                class="si-account-check"
-                aria-hidden="true"
-              >
-                <v-icon icon="mdi-check-bold" size="16" />
+            </button>
+
+            <button
+              type="button"
+              class="si-destination-option si-destination-option-skip"
+              :class="{ 'is-active': !column.selectedSourceKey }"
+              :aria-pressed="!column.selectedSourceKey"
+              :disabled="loading"
+              @click="emit('selectSource', column.game, '')"
+            >
+              <span class="si-destination-radio" aria-hidden="true"></span>
+              <span class="si-destination-body">
+                <span class="si-destination-name">不导入</span>
+                <span class="si-destination-meta">跳过该游戏，不读取也不写入数据</span>
               </span>
             </button>
           </div>
@@ -205,7 +208,7 @@ function destinationIsMismatched(
             <span v-else>选择一个目标</span>
           </div>
 
-          <p v-if="accountsError" class="si-hint">已有存档状态暂不可用，仍可选择写入身份。</p>
+          <p v-if="accountsError" class="si-hint">已有游戏档案状态暂不可用，仍可选择写入身份。</p>
           <div class="si-destination-list">
             <button
               v-for="destination in column.destinations"
@@ -217,7 +220,7 @@ function destinationIsMismatched(
                 'is-mismatched': destinationIsMismatched(column, destination),
               }"
               :aria-pressed="column.selectedDestinationKey === destination.key"
-              :disabled="loading || !sourceFor(column)"
+              :disabled="loading || !sourceFor(column) || isDestinationLocked(column, destination)"
               @click="emit('selectDestination', column.game, destination.key)"
             >
               <span class="si-destination-radio" aria-hidden="true"></span>
@@ -238,21 +241,6 @@ function destinationIsMismatched(
                 }"
               >
                 {{ destinationBadge(column, destination) }}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              class="si-destination-option si-destination-option-skip"
-              :class="{ 'is-active': column.selectedDestinationKey === SKIP_DESTINATION_KEY }"
-              :aria-pressed="column.selectedDestinationKey === SKIP_DESTINATION_KEY"
-              :disabled="loading"
-              @click="emit('selectDestination', column.game, SKIP_DESTINATION_KEY)"
-            >
-              <span class="si-destination-radio" aria-hidden="true"></span>
-              <span class="si-destination-body">
-                <span class="si-destination-name">不导入</span>
-                <span class="si-destination-meta">跳过该游戏，不读取也不写入数据</span>
               </span>
             </button>
           </div>

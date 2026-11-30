@@ -484,7 +484,7 @@ onMounted(() => {
         </RouterLink>
         <RouterLink class="project-visit-button" to="/read-token-test"> 测试读取 Token </RouterLink>
       </div>
-      <div class="project-grid" aria-label="存档连接列表">
+      <div class="project-grid" aria-label="游戏档案连接列表">
         <article
           v-for="account in accountCards"
           :key="account.id"

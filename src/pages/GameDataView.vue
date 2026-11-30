@@ -32,6 +32,7 @@ import {
 import { copyText } from '../utils/copy-text'
 import { maskTokenMiddle } from '../utils/token-display'
 import type { AkDataSource } from '../types/skland-import'
+import sklandIcon from '../assets/skland.webp'
 
 /**
  * 游戏数据管理页（/gamedata/arknights）
@@ -53,23 +54,7 @@ const activeAkUid = ref('')
 const activeSource = ref<AkDataSource>('skland')
 const deleteAccountDialog = ref(false)
 const isDeletingProfile = ref(false)
-const createProfileDialog = ref(false)
 const isCreatingProfile = ref(false)
-const profileSuffix = ref('')
-const profileNote = ref('')
-const subaccountUid = computed(() => `${getTclUid()}_${profileSuffix.value}`)
-const profileSuffixError = computed(() => {
-  const suffix = profileSuffix.value
-  if (!suffix) return '请输入存档后缀'
-  if (suffix.length !== 1 || /[^0-9]/.test(suffix)) {
-    return '后缀须为一位半角数字（0–9）'
-  }
-  return subaccountUid.value.length > 32 ? '完整存档 UID 最多 32 个字符' : ''
-})
-const customProfileUids = computed(() =>
-  accounts.value.filter((account) => account.source !== 'skland').map((account) => account.akUid),
-)
-const uploadTarget = ref('')
 const isEditingAccountNote = ref(false)
 const accountNoteDraft = ref('')
 const accountNotes = ref<Record<string, string>>({})
@@ -87,18 +72,14 @@ const isLoadingOperators = ref(false)
 const sourceLoadError = ref(false)
 
 const keyword = ref('')
-const rarityFilter = ref<'all' | number>('all')
-const ownedFilter = ref<'all' | 0 | 1>('all')
-const professionFilter = ref('all')
-const yearFilter = ref<'all' | number>('all')
 const currentPage = ref(1)
 
 /** 干员静态表（名称 / 星级 / 职业），异步加载，缺失时按 charId 降级展示 */
 const operatorStatic = ref<OperatorStaticData>(EMPTY_OPERATOR_STATIC_DATA)
 
-/** 手动修改默认关闭；各数据来源分别保留未上传的草稿。 */
+/** 手动修改默认关闭；未上传的修改只保留在当前编辑状态。 */
 const isManualEditing = ref(false)
-const manualDrafts = ref<Record<string, Record<string, RosterRow>>>({})
+const editingDrafts = ref<Record<string, Record<string, RosterRow>>>({})
 const sourceKey = computed(() => `${activeSource.value}:${activeAkUid.value || 'new'}`)
 const activeAccount = computed(() =>
   accounts.value.find(
@@ -114,7 +95,7 @@ const activeAccountRemark = computed(() =>
 )
 const activeReadToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.read))
 const activeWriteToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.write))
-const currentDrafts = computed(() => manualDrafts.value[sourceKey.value] || {})
+const currentDrafts = computed(() => editingDrafts.value[sourceKey.value] || {})
 const dirtyCount = computed(() => Object.keys(currentDrafts.value).length)
 const isSavingManual = ref(false)
 const canStartManualEditing = computed(
@@ -130,29 +111,102 @@ const canEditOperators = computed(() => isManualEditing.value && canStartManualE
 
 /** 可选星级筛选项 */
 const rarityOptions = [1, 2, 3, 4, 5, 6]
+const ownedOptions: Array<0 | 1> = [1, 0]
 const yearOptions = Array.from({ length: 8 }, (_, index) => 2019 + index)
+const rarityFilter = ref<Array<number | 'all'>>(['all', ...rarityOptions])
+const ownedFilter = ref<Array<0 | 1 | 'all'>>(['all', ...ownedOptions])
+const professionFilter = ref<string[]>(['all'])
+const yearFilter = ref<Array<number | 'all'>>(['all', ...yearOptions])
 const professionOptions = computed(() => [
-  { title: '全部职业', value: 'all' },
   ...Object.entries(operatorStatic.value.professionLabels).map(([value, title]) => ({
     title,
     value,
   })),
 ])
-const hasActiveFilters = computed(
-  () =>
-    Boolean(keyword.value.trim()) ||
-    rarityFilter.value !== 'all' ||
-    ownedFilter.value !== 'all' ||
-    professionFilter.value !== 'all' ||
-    yearFilter.value !== 'all',
+type FilterValue = string | number
+
+function allFilterValues<T extends FilterValue>(options: T[]): Array<T | 'all'> {
+  return ['all', ...options]
+}
+
+function normalizeFilterSelection<T extends FilterValue>(
+  selection: unknown,
+  options: T[],
+  current: Array<T | 'all'>,
+): Array<T | 'all'> {
+  const selected = Array.isArray(selection)
+    ? selection.filter(
+        (item): item is T | 'all' =>
+          item === 'all' || options.includes(item as T),
+      )
+    : []
+  const selectedOptions = selected.filter((item): item is T => item !== 'all')
+  const currentOptions = current.includes('all')
+    ? options
+    : current.filter((item): item is T => item !== 'all' && options.includes(item))
+  const currentAll = options.length > 0 && options.every((item) => currentOptions.includes(item))
+
+  if (selected.includes('all')) {
+    // 全选状态下点击普通选项：撤销 all 标记，只保留剩余普通选项。
+    if (currentAll && selectedOptions.length < options.length) {
+      return selectedOptions.length ? selectedOptions : currentOptions
+    }
+    // 从部分选择点击 all，或 all 被切换为未选中时，恢复整组全选。
+    return allFilterValues(options)
+  }
+
+  if (selectedOptions.length === options.length) {
+    return allFilterValues(options)
+  }
+
+  if (!selectedOptions.length) {
+    // 禁止全空：点击最后一个选项时保持当前选择。
+    return currentOptions.length ? currentOptions : options.length ? [options[0]] : ['all']
+  }
+  return selectedOptions
+}
+
+function filterToggleValues<T extends FilterValue>(
+  selection: Array<T | 'all'>,
+  options: T[],
+): Array<T | 'all'> {
+  return selection.includes('all') ? allFilterValues(options) : selection
+}
+
+const professionFilterValues = computed(() => professionOptions.value.map((option) => option.value))
+const rarityToggleValues = computed(() => filterToggleValues(rarityFilter.value, rarityOptions))
+const ownedToggleValues = computed(() => filterToggleValues(ownedFilter.value, ownedOptions))
+const professionToggleValues = computed(() =>
+  filterToggleValues(professionFilter.value, professionFilterValues.value),
 )
+const yearToggleValues = computed(() => filterToggleValues(yearFilter.value, yearOptions))
+
+function updateRarityFilter(value: unknown): void {
+  rarityFilter.value = normalizeFilterSelection(value, rarityOptions, rarityFilter.value)
+}
+
+function updateOwnedFilter(value: unknown): void {
+  ownedFilter.value = normalizeFilterSelection(value, ownedOptions, ownedFilter.value)
+}
+
+function updateProfessionFilter(value: unknown): void {
+  professionFilter.value = normalizeFilterSelection(
+    value,
+    professionFilterValues.value,
+    professionFilter.value,
+  )
+}
+
+function updateYearFilter(value: unknown): void {
+  yearFilter.value = normalizeFilterSelection(value, yearOptions, yearFilter.value)
+}
 
 function resetRosterFilters(): void {
   keyword.value = ''
-  rarityFilter.value = 'all'
-  ownedFilter.value = 'all'
-  professionFilter.value = 'all'
-  yearFilter.value = 'all'
+  rarityFilter.value = allFilterValues(rarityOptions)
+  ownedFilter.value = allFilterValues(ownedOptions)
+  professionFilter.value = ['all']
+  yearFilter.value = allFilterValues(yearOptions)
 }
 
 /** 补齐完整图鉴，并叠加当前来源的本地草稿；上传从此集合提取修改条目。 */
@@ -173,13 +227,23 @@ const recruitedCount = computed(() => rosterRows.value.filter((row) => row.owned
 const filteredOperators = computed(() => {
   const text = keyword.value.trim().toLowerCase()
   return rosterRows.value.filter((operator) => {
-    if (rarityFilter.value !== 'all' && getRosterRarity(operator, operatorStatic.value) !== rarityFilter.value)
+    if (
+      !rarityFilter.value.includes('all') &&
+      !rarityFilter.value.includes(getRosterRarity(operator, operatorStatic.value))
+    )
       return false
-    if (ownedFilter.value !== 'all' && operator.owned !== ownedFilter.value) return false
+    if (!ownedFilter.value.includes('all') && !ownedFilter.value.includes(operator.owned)) return false
     const entry = getOperatorEntry(operatorStatic.value, operator.id)
-    if (professionFilter.value !== 'all' && entry?.profession !== professionFilter.value)
+    if (
+      !professionFilter.value.includes('all') &&
+      (!entry?.profession || !professionFilter.value.includes(entry.profession))
+    )
       return false
-    if (yearFilter.value !== 'all' && entry?.releaseYear !== yearFilter.value) return false
+    if (
+      !yearFilter.value.includes('all') &&
+      (!entry?.releaseYear || !yearFilter.value.includes(entry.releaseYear))
+    )
+      return false
     if (!text) return true
     if (operator.id.toLowerCase().includes(text)) return true
     const name = getOperatorDisplayName(operatorStatic.value, operator.id)
@@ -246,27 +310,39 @@ function closeImportMethodMenu(): void {
   isImportMethodMenuOpen.value = false
 }
 
-function openCreateProfile(): void {
-  if (!getTclToken() || !getTclUid()) {
+function nextManualProfileUid(ownerUid: string, existingAccounts: AkAccountVO[]): string | null {
+  const usedUids = new Set(existingAccounts.map((account) => account.akUid))
+  for (let suffix = 0; suffix <= 9; suffix += 1) {
+    const profileUid = `${ownerUid}_${suffix}`
+    if (profileUid.length <= 32 && !usedUids.has(profileUid)) return profileUid
+  }
+  return null
+}
+
+async function createManualProfile(): Promise<void> {
+  closeImportMethodMenu()
+  const ownerUid = getTclUid()
+  if (!getTclToken() || !ownerUid) {
     createMessage({ text: '请先登录酸橙云账号', type: 'error' })
     return
   }
-  profileSuffix.value = ''
-  profileNote.value = ''
-  createProfileDialog.value = true
-}
-
-async function submitCreateProfile(): Promise<void> {
-  if (profileSuffixError.value || isCreatingProfile.value) return
-  const uid = subaccountUid.value
+  if (isCreatingProfile.value) return
   isCreatingProfile.value = true
   try {
-    const { data } = await createAkProfile(uid, profileNote.value || undefined)
-    createProfileDialog.value = false
-    createMessage({ text: `个人存档 ${data.subaccountUid} 已就绪`, type: 'success' })
-    await loadAccounts(data.subaccountUid)
+    const response = await listAkAccounts()
+    const latestAccounts = response.data || []
+    accounts.value = latestAccounts
+    const uid = nextManualProfileUid(ownerUid, latestAccounts)
+    if (!uid) {
+      createMessage({ text: '当前没有可用的手动档案标识，请联系管理员扩展创建规则', type: 'error' })
+      return
+    }
+    const createResponse = await createAkProfile(uid)
+    const createdUid = createResponse.data?.subaccountUid || uid
+    createMessage({ text: '游戏档案已创建', type: 'success' })
+    await loadAccounts(createdUid)
   } catch {
-    // 创建失败时保留表单内容，请求层已展示后端错误。
+    // 业务错误已由 tclRequest 统一提示。
   } finally {
     isCreatingProfile.value = false
   }
@@ -280,7 +356,7 @@ async function submitDeleteProfile(): Promise<void> {
   try {
     await deleteAkProfile(uid)
     const key = accountKey(account)
-    delete manualDrafts.value[key]
+    delete editingDrafts.value[key]
     delete accountNotes.value[key]
     accounts.value = accounts.value.filter((item) => accountKey(item) !== key)
     if (sourceKey.value === key) {
@@ -326,6 +402,21 @@ function confirmAccountNoteEdit(): void {
 function cancelAccountNoteEdit(): void {
   isEditingAccountNote.value = false
   accountNoteDraft.value = ''
+}
+
+function discardManualEdits(): void {
+  editingDrafts.value = {}
+  isManualEditing.value = false
+}
+
+function startManualEditing(): void {
+  if (!canStartManualEditing.value) return
+  editingDrafts.value = {}
+  isManualEditing.value = true
+}
+
+function cancelManualEditing(): void {
+  discardManualEdits()
 }
 
 /**
@@ -451,11 +542,11 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
  */
 async function viewAccount(akUid: string, source: AkDataSource): Promise<void> {
   if (isSavingManual.value) return
+  discardManualEdits()
   isEditingAccountNote.value = false
   accountNoteDraft.value = ''
   activeAkUid.value = akUid
   activeSource.value = source
-  uploadTarget.value = ''
   resetRosterFilters()
   currentPage.value = 1
   isLoadingOperators.value = true
@@ -476,20 +567,18 @@ function updateOperatorField(row: RosterRow, field: EditableField, value: number
   if (!canEditOperators.value) return
   if (field === 'owned' && value !== 0 && value !== 1) return
   const next: RosterRow = { ...row, [field]: value, dirty: true }
-  manualDrafts.value = {
-    ...manualDrafts.value,
+  editingDrafts.value = {
+    ...editingDrafts.value,
     [sourceKey.value]: { ...currentDrafts.value, [row.id]: next },
   }
 }
 
-/** 明确点击按钮后，将全部分页中修改过的干员一次性上传到用户的手动版。 */
+/** 明确点击按钮后，将全部分页中修改过的干员一次性保存到当前游戏档案。 */
 async function uploadManualOperators(): Promise<void> {
   if (!canEditOperators.value || !dirtyCount.value) return
-  const targetUid = activeSource.value === 'skland' ? uploadTarget.value : activeAkUid.value
-  const target = accounts.value.find(
-    (account) => account.akUid === targetUid && account.source !== 'skland',
-  )
-  if (!target) return
+  const source = activeSource.value
+  const targetUid = activeAkUid.value
+  if (!targetUid) return
   const rows = rosterRows.value.map((row) => ({
     ...row,
     rarity: getRosterRarity(row, operatorStatic.value),
@@ -506,18 +595,16 @@ async function uploadManualOperators(): Promise<void> {
       subaccountInfo: { subaccountUid: targetUid },
       operators: payload,
     })
-    const drafts = { ...manualDrafts.value }
+    const drafts = { ...editingDrafts.value }
     delete drafts[key]
-    manualDrafts.value = drafts
-    activeSource.value = target.source
-    activeAkUid.value = targetUid
-    // 增量保存后读取真正的手动数据，避免把未上传的森空岛条目误当作已保存的手动记录。
+    editingDrafts.value = drafts
+    // 保存后按当前档案来源重新读取，避免把当前视图切换到其他档案。
     operators.value = []
     isManualEditing.value = false
     createMessage({ text: `已上传 ${payload.length} 名干员的修改`, type: 'success' })
     isLoadingOperators.value = true
     try {
-      const response = await getAkOperators(target.akUid, target.source)
+      const response = await getAkOperators(targetUid, source)
       operators.value = response.data?.items || []
       sourceLoadError.value = false
     } catch {
@@ -589,20 +676,20 @@ onBeforeUnmount(() => {
       <div class="operator-section-heading">
         <div>
           <p class="operator-section-label">01 / ACCOUNTS</p>
-          <h2 id="game-data-accounts-title">账号信息</h2>
+          <h2 id="game-data-accounts-title">游戏档案</h2>
         </div>
         <div class="operator-editor-summary">
-          <span>已绑定</span>
+          <span>共</span>
           <strong>{{ accounts.length }}</strong>
-          <small>个账号</small>
+          <small>份干员档案</small>
         </div>
       </div>
 
       <div v-if="isLoadingAccounts" class="operator-editor-shell">
         <div class="operator-editor-empty">
           <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
-          <h3>正在读取账号。</h3>
-          <p>正在向酸橙云查询你已经绑定的游戏账号。</p>
+          <h3>正在读取游戏档案。</h3>
+          <p>正在向酸橙云查询你已经绑定的游戏档案。</p>
         </div>
       </div>
 
@@ -621,12 +708,15 @@ onBeforeUnmount(() => {
         >
           <span class="operator-account-card-title-row">
             <span class="operator-account-card-title">{{ accountDisplayName(account) }}</span>
+            <img
+              v-if="(account.source || 'skland') === 'skland'"
+              class="operator-account-source-icon"
+              :src="sklandIcon"
+              alt="森空岛来源"
+            />
             <span v-if="accountChannelName(account)" class="operator-account-channel-badge">
               {{ accountChannelName(account) }}
             </span>
-          </span>
-          <span class="operator-account-card-subtitle">
-            {{ account.source === 'skland' ? '来自森空岛' : '个人存档' }}
           </span>
           <span v-if="accountRemark(account)" class="operator-account-card-subtitle">
             {{ accountRemark(account) }}
@@ -648,7 +738,7 @@ onBeforeUnmount(() => {
           <button
             class="operator-account-card operator-account-card-add"
             type="button"
-            aria-label="添加账号"
+            aria-label="添加新的游戏档案"
             :aria-expanded="isImportMethodMenuOpen"
             aria-controls="operator-account-import-menu"
             @click.stop="toggleImportMethodMenu"
@@ -661,14 +751,14 @@ onBeforeUnmount(() => {
             class="operator-account-import-menu"
             role="menu"
           >
-            <p class="operator-account-import-menu-title">添加账号</p>
+            <p class="operator-account-import-menu-title">添加游戏档案</p>
             <RouterLink
               class="operator-account-import-option"
               role="menuitem"
               to="/gamedata-import"
               @click="closeImportMethodMenu"
             >
-              森空岛导入
+              通过森空岛导入
             </RouterLink>
             <RouterLink
               class="operator-account-import-option"
@@ -678,19 +768,20 @@ onBeforeUnmount(() => {
             >
               通过json导入
             </RouterLink>
-            <RouterLink
+            <button
               class="operator-account-import-option"
+              type="button"
               role="menuitem"
-              to="/gamedata-import?tab=third-party"
-              @click="closeImportMethodMenu"
+              :disabled="isSavingManual || isLoadingOperators || isCreatingProfile"
+              @click="createManualProfile"
             >
-              第三方授权
-            </RouterLink>
+              手动创建游戏档案
+            </button>
           </div>
         </div>
       </div>
 
-      <div v-if="activeAkUid" class="operator-account-action-bar" aria-label="存档操作">
+      <div v-if="activeAkUid" class="operator-account-action-bar" aria-label="档案操作">
         <div class="operator-account-action-group">
           <div class="operator-account-token-action">
             <div class="operator-account-token-heading">
@@ -750,7 +841,16 @@ onBeforeUnmount(() => {
             <div class="operator-account-action-options">
               <RouterLink
                 class="operator-account-action operator-account-action-link"
-                to="/gamedata-import"
+                :to="{
+                  path: '/gamedata-import',
+                  query: {
+                    sklandGame: 'arknights',
+                    sklandAkUid: activeAkUid,
+                    sklandAkSource: activeSource,
+                    sklandNickname: activeAccount?.nickName || undefined,
+                    sklandServerName: activeAccount?.channelName || undefined,
+                  },
+                }"
               >
                 通过森空岛更新
               </RouterLink>
@@ -771,7 +871,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="operator-account-action-row">
-            <span class="operator-account-action-label">存档备注</span>
+            <span class="operator-account-action-label">档案备注</span>
             <div v-if="!isEditingAccountNote" class="operator-account-action-options">
               <span class="operator-account-note-value">{{ activeAccountRemark }}</span>
               <button class="operator-account-action" type="button" @click="startAccountNoteEdit">
@@ -784,7 +884,7 @@ onBeforeUnmount(() => {
                 class="operator-account-note-input"
                 type="text"
                 :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
-                aria-label="存档备注"
+                aria-label="档案备注"
               />
               <button class="operator-account-action" type="button" @click="confirmAccountNoteEdit">
                 确认
@@ -801,57 +901,18 @@ onBeforeUnmount(() => {
               type="button"
               @click="deleteAccountDialog = true"
             >
-              删除存档
+              删除游戏档案
             </button>
           </div>
         </div>
       </div>
     </section>
 
-    <v-dialog v-model="createProfileDialog" :persistent="isCreatingProfile" max-width="460">
-      <v-card rounded="4">
-        <form @submit.prevent="submitCreateProfile">
-          <v-card-title>创建个人存档</v-card-title>
-          <v-card-text>
-            <v-text-field
-              v-model="profileSuffix"
-              label="存档后缀"
-              :prefix="`${getTclUid()}_`"
-              inputmode="numeric"
-              maxlength="1"
-              :error-messages="profileSuffix ? profileSuffixError : ''"
-              hint="请输入一位半角数字（0–9）。"
-              persistent-hint
-              :disabled="isCreatingProfile"
-              autofocus
-            />
-            <v-text-field
-              v-model="profileNote"
-              label="存档备注（选填）"
-              :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
-              :disabled="isCreatingProfile"
-            />
-          </v-card-text>
-          <v-card-actions>
-            <v-btn :disabled="isCreatingProfile" @click="createProfileDialog = false">取消</v-btn>
-            <v-btn
-              type="submit"
-              color="primary"
-              :disabled="Boolean(profileSuffixError) || isCreatingProfile"
-              :loading="isCreatingProfile"
-            >
-              创建
-            </v-btn>
-          </v-card-actions>
-        </form>
-      </v-card>
-    </v-dialog>
-
     <v-dialog v-model="deleteAccountDialog" :persistent="isDeletingProfile" max-width="460">
       <v-card rounded="4">
-        <v-card-title>删除存档</v-card-title>
+        <v-card-title>删除游戏档案</v-card-title>
         <v-card-text>
-          <p>确认删除选中的存档？</p>
+          <p>确认删除选中的游戏档案？</p>
           <strong class="operator-delete-target">{{ activeAccountName }}</strong>
         </v-card-text>
         <v-card-actions class="operator-delete-actions">
@@ -865,6 +926,9 @@ onBeforeUnmount(() => {
             @click="submitDeleteProfile"
           >
             确认删除
+          </v-btn>
+          <v-btn variant="text" :disabled="isDeletingProfile" @click="deleteAccountDialog = false">
+            取消
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -885,7 +949,7 @@ onBeforeUnmount(() => {
 
       <div v-if="isLoadingAccounts" class="operator-editor-shell">
         <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
-        <p>正在读取账号。</p>
+        <p>正在读取游戏档案。</p>
       </div>
 
       <div v-else-if="!accounts.length" class="operator-editor-shell">
@@ -895,69 +959,6 @@ onBeforeUnmount(() => {
       <template v-else>
         <div class="operator-roster-layout">
           <div class="operator-roster-controls operator-editor-shell">
-            <div class="operator-roster-filters" role="group" aria-label="干员筛选">
-              <v-select
-                v-model="rarityFilter"
-                class="operator-filter-field operator-rarity-filter"
-                label="星级"
-                :items="[
-                  { title: '全部星级', value: 'all' },
-                  ...rarityOptions.map((value) => ({ title: `${value} 星`, value })),
-                ]"
-                variant="outlined"
-                density="compact"
-                :disabled="!activeAkUid && !isManualEditing"
-                hide-details
-              ></v-select>
-              <v-select
-                v-model="ownedFilter"
-                class="operator-filter-field operator-owned-filter"
-                label="是否招募"
-                :items="[
-                  { title: '全部状态', value: 'all' },
-                  { title: '已招募', value: 1 },
-                  { title: '未招募', value: 0 },
-                ]"
-                variant="outlined"
-                density="compact"
-                :disabled="!activeAkUid && !isManualEditing"
-                hide-details
-              ></v-select>
-              <v-select
-                v-model="professionFilter"
-                class="operator-filter-field operator-profession-filter"
-                label="职业"
-                :items="professionOptions"
-                variant="outlined"
-                density="compact"
-                :disabled="!activeAkUid && !isManualEditing"
-                hide-details
-              ></v-select>
-              <v-select
-                v-model="yearFilter"
-                class="operator-filter-field operator-year-filter"
-                label="实装年份"
-                :items="[
-                  { title: '全部年份', value: 'all' },
-                  ...yearOptions.map((value) => ({ title: `${value} 年`, value })),
-                ]"
-                variant="outlined"
-                density="compact"
-                :disabled="!activeAkUid && !isManualEditing"
-                hide-details
-              ></v-select>
-              <button
-                class="operator-editor-secondary operator-filter-reset"
-                type="button"
-                aria-label="重置筛选"
-                title="重置筛选"
-                :disabled="!hasActiveFilters || (!activeAkUid && !isManualEditing)"
-                @click="resetRosterFilters"
-              >
-                <v-icon icon="mdi-filter-off-outline" size="18" aria-hidden="true"></v-icon>
-              </button>
-            </div>
-
             <div class="operator-manual-toolbar">
               <div class="operator-manual-account">
                 <span class="operator-manual-account-item">
@@ -969,68 +970,153 @@ onBeforeUnmount(() => {
                   <strong>{{ activeAccount.nickName }}</strong>
                 </span>
               </div>
-              <span v-if="dirtyCount" class="operator-manual-status" aria-live="polite">
-                修改了 {{ dirtyCount }} 条干员数据
-              </span>
               <div class="operator-manual-actions">
-                <v-switch
-                  v-model="isManualEditing"
-                  class="operator-manual-switch"
-                  label="手动编辑模式"
-                  color="primary"
-                  density="compact"
-                  :disabled="!canStartManualEditing"
-                  hide-details
-                  inset
-                ></v-switch>
-                <template v-if="isManualEditing && activeSource === 'skland'">
-                  <v-select
-                    v-if="customProfileUids.length"
-                    v-model="uploadTarget"
-                    label="上传到存档"
-                    :items="customProfileUids"
+                <template v-if="isManualEditing">
+                  <span class="operator-manual-status" aria-live="polite">
+                    修改了 {{ dirtyCount }} 个干员的数据
+                  </span>
+                  <button
+                    class="operator-manual-button operator-manual-button--accent"
+                    type="button"
+                    :disabled="!canEditOperators || !dirtyCount"
+                    @click="uploadManualOperators"
+                  >
+                    <v-icon
+                      :icon="isSavingManual ? 'mdi-loading' : 'mdi-cloud-upload-outline'"
+                      size="16"
+                    ></v-icon>
+                    {{ isSavingManual ? '上传中…' : '保存并上传' }}
+                  </button>
+                  <button
+                    class="operator-manual-button operator-manual-button--neutral"
+                    type="button"
                     :disabled="isSavingManual"
-                    density="compact"
-                    hide-details
-                  />
-                  <v-btn v-else variant="text" @click="openCreateProfile">创建个人存档</v-btn>
+                    @click="cancelManualEditing"
+                  >
+                    取消修改
+                  </button>
                 </template>
                 <button
-                  class="operator-editor-primary"
+                  v-else
+                  class="operator-manual-button operator-manual-button--accent"
                   type="button"
-                  :disabled="
-                    !canEditOperators || !dirtyCount || (activeSource === 'skland' && !uploadTarget)
-                  "
-                  @click="uploadManualOperators"
+                  :disabled="!canStartManualEditing"
+                  @click="startManualEditing"
                 >
-                  <v-icon
-                    :icon="isSavingManual ? 'mdi-loading' : 'mdi-cloud-upload-outline'"
-                    size="16"
-                  ></v-icon>
-                  {{ isSavingManual ? '上传中…' : '手动上传' }}
+                  手动编辑模式
                 </button>
               </div>
             </div>
-            <div class="operator-roster-search">
-              <v-text-field
-                v-model="keyword"
-                class="operator-search-field"
-                label="搜索干员"
-                prepend-inner-icon="mdi-magnify"
-                variant="outlined"
-                density="compact"
-                clearable
-                :disabled="!activeAkUid && !isManualEditing"
-                hide-details
-              ></v-text-field>
+            <div class="operator-roster-filters" role="group" aria-label="干员筛选">
+              <fieldset class="operator-filter-group">
+                <v-btn-toggle
+                  :model-value="rarityToggleValues"
+                  class="operator-filter-toggle"
+                  density="compact"
+                  mandatory
+                  multiple
+                  selected-class="operator-filter-button-active"
+                  aria-label="星级筛选"
+                  :disabled="!activeAkUid && !isManualEditing"
+                  @update:model-value="updateRarityFilter"
+                >
+                  <v-btn value="all">
+                    全部
+                  </v-btn>
+                  <v-btn v-for="value in rarityOptions" :key="value" :value="value">
+                    {{ value }} 星
+                  </v-btn>
+                </v-btn-toggle>
+              </fieldset>
+              <fieldset class="operator-filter-group">
+                <v-btn-toggle
+                  :model-value="ownedToggleValues"
+                  class="operator-filter-toggle"
+                  density="compact"
+                  mandatory
+                  multiple
+                  selected-class="operator-filter-button-active"
+                  aria-label="招募状态筛选"
+                  :disabled="!activeAkUid && !isManualEditing"
+                  @update:model-value="updateOwnedFilter"
+                >
+                  <v-btn value="all">
+                    全部
+                  </v-btn>
+                  <v-btn :value="1">
+                    已招募
+                  </v-btn>
+                  <v-btn :value="0">
+                    未招募
+                  </v-btn>
+                </v-btn-toggle>
+              </fieldset>
+              <fieldset class="operator-filter-group">
+                <v-btn-toggle
+                  :model-value="professionToggleValues"
+                  class="operator-filter-toggle"
+                  density="compact"
+                  mandatory
+                  multiple
+                  selected-class="operator-filter-button-active"
+                  aria-label="职业筛选"
+                  :disabled="!activeAkUid && !isManualEditing"
+                  @update:model-value="updateProfessionFilter"
+                >
+                  <v-btn value="all">
+                    全部
+                  </v-btn>
+                  <v-btn
+                    v-for="option in professionOptions"
+                    :key="option.value"
+                    :value="option.value"
+                  >
+                    {{ option.title }}
+                  </v-btn>
+                </v-btn-toggle>
+              </fieldset>
+              <fieldset class="operator-filter-group">
+                <v-btn-toggle
+                  :model-value="yearToggleValues"
+                  class="operator-filter-toggle"
+                  density="compact"
+                  mandatory
+                  multiple
+                  selected-class="operator-filter-button-active"
+                  aria-label="实装年份筛选"
+                  :disabled="!activeAkUid && !isManualEditing"
+                  @update:model-value="updateYearFilter"
+                >
+                  <v-btn value="all">
+                    全部
+                  </v-btn>
+                  <v-btn v-for="value in yearOptions" :key="value" :value="value">
+                    {{ value }}
+                  </v-btn>
+                </v-btn-toggle>
+              </fieldset>
             </div>
+          </div>
+
+          <div class="operator-roster-search">
+            <v-text-field
+              v-model="keyword"
+              class="operator-search-field"
+              label="搜索干员"
+              prepend-inner-icon="mdi-magnify"
+              variant="underlined"
+              density="compact"
+              clearable
+              :disabled="!activeAkUid && !isManualEditing"
+              hide-details
+            ></v-text-field>
           </div>
 
           <div class="operator-roster-data operator-editor-shell">
             <div v-if="isLoadingOperators" class="operator-editor-empty">
               <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
               <h3>正在读取干员数据。</h3>
-              <p>正在向酸橙云查询该账号下的干员记录。</p>
+              <p>正在向酸橙云查询该游戏档案下的干员记录。</p>
             </div>
 
             <div v-else-if="sourceLoadError" class="operator-editor-empty">
@@ -1039,7 +1125,7 @@ onBeforeUnmount(() => {
 
             <div v-else-if="!filteredOperators.length" class="operator-editor-empty">
               <v-icon icon="mdi-filter-off-outline" size="30"></v-icon>
-              <h3>{{ operatorTotal ? '没有匹配的干员。' : '该账号还没有干员数据。' }}</h3>
+              <h3>{{ operatorTotal ? '没有匹配的干员。' : '该游戏档案还没有干员数据。' }}</h3>
               <p v-if="operatorTotal">调整搜索关键词或筛选条件后再试。</p>
             </div>
 
@@ -1050,10 +1136,6 @@ onBeforeUnmount(() => {
                 :editable="canEditOperators"
                 @edit="updateOperatorField"
               />
-
-              <p class="operator-roster-hint">
-                修改先保留在当前页面，关闭手动修改开关后仍会保留；点击「手动上传」仅提交修改过的干员（包含取消招募），筛选和分页不会影响上传范围。
-              </p>
 
               <div class="operator-roster-pagination">
                 <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
@@ -1079,9 +1161,6 @@ onBeforeUnmount(() => {
         </div>
       </template>
 
-      <p class="operator-editor-note">
-        游戏数据按账号维度保存在酸橙云，重复导入同一账号只会更新变化的字段。
-      </p>
     </section>
 
     <footer class="common-data-footer">
@@ -1103,6 +1182,7 @@ onBeforeUnmount(() => {
 
 .operator-editor-primary:focus-visible,
 .operator-editor-secondary:focus-visible,
+.operator-manual-button:focus-visible,
 .operator-account-card:focus-visible,
 .operator-editor-empty button:focus-visible {
   outline: 3px solid var(--site-warm);
@@ -1389,15 +1469,15 @@ onBeforeUnmount(() => {
 .operator-account-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 16px;
-  padding-top: 22px;
+  gap: 12px;
+  padding-top: 16px;
 }
 
 .operator-account-card {
   display: grid;
-  gap: 10px;
-  min-height: 132px;
-  padding: 18px 20px 20px;
+  row-gap: 6px;
+  min-height: 120px;
+  padding: 14px 16px 16px;
   border: 1px solid var(--site-line);
   border-top: 5px solid var(--site-accent);
   border-radius: 8px;
@@ -1506,6 +1586,13 @@ onBeforeUnmount(() => {
   font-weight: 750;
 }
 
+.operator-account-source-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  object-fit: contain;
+}
+
 .operator-account-channel-badge {
   display: inline-flex;
   align-items: center;
@@ -1526,6 +1613,7 @@ onBeforeUnmount(() => {
   color: var(--site-muted);
   font-size: 12px;
   font-weight: 650;
+  line-height: 1.25;
 }
 
 .operator-account-card-meta {
@@ -1535,6 +1623,7 @@ onBeforeUnmount(() => {
   gap: 10px;
   color: var(--site-muted);
   font-size: 11px;
+  line-height: 1.2;
 }
 
 .operator-account-card-meta strong {
@@ -1749,7 +1838,7 @@ onBeforeUnmount(() => {
 
 .operator-delete-actions {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -1768,6 +1857,7 @@ onBeforeUnmount(() => {
 .operator-roster-layout {
   display: grid;
   gap: 16px;
+  margin-top: 18px;
 }
 
 .operator-roster-layout > .operator-editor-shell {
@@ -1781,11 +1871,12 @@ onBeforeUnmount(() => {
 
 .operator-manual-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, auto);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 16px 22px;
+  border-bottom: 1px solid var(--site-line);
 }
 
 .operator-manual-account {
@@ -1819,12 +1910,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.operator-manual-switch {
-  flex: 0 0 auto;
-}
-
 .operator-manual-status {
-  justify-self: center;
   color: var(--site-muted);
   font-size: 12px;
   white-space: nowrap;
@@ -1838,40 +1924,137 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
-.operator-search-field,
-.operator-filter-field {
+.operator-manual-button {
+  display: inline-flex;
+  height: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--site-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--site-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.operator-manual-button--accent {
+  border-color: var(--site-accent);
+  color: var(--site-accent);
+}
+
+.operator-manual-button--neutral {
+  color: var(--site-muted);
+}
+
+.operator-manual-button:hover:not(:disabled) {
+  background: var(--site-accent-soft);
+}
+
+.operator-manual-button--accent:hover:not(:disabled) {
+  color: var(--site-accent);
+}
+
+.operator-manual-button--neutral:hover:not(:disabled) {
+  border-color: var(--site-muted);
+  color: var(--site-ink);
+}
+
+.operator-manual-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.operator-search-field {
+  flex: 0 1 360px;
   min-width: 0;
+  width: min(100%, 360px);
   margin: 0;
 }
 
+.operator-search-field :deep(.v-field--variant-underlined) {
+  --v-field-padding-bottom: 4px;
+}
+
 .operator-roster-search {
-  padding: 14px 22px 18px;
-}
-
-.operator-roster-filters {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(100px, 1fr)) auto;
+  display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 12px;
-  padding: 14px 22px;
-  border-bottom: 1px solid var(--site-line);
-}
-
-.operator-filter-reset {
-  display: inline-flex;
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
   padding: 0;
 }
 
-.operator-roster-hint {
-  margin: 10px 0 0;
-  color: var(--site-muted);
-  font-size: 11px;
-  line-height: 1.6;
+.operator-roster-filters {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  padding: 14px 22px;
+}
+
+.operator-filter-group {
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.operator-filter-toggle {
+  display: inline-flex;
+  height: 34px;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: top;
+  border: 1px solid var(--site-line);
+  border-radius: 4px;
+  background: var(--site-surface);
+}
+
+.operator-filter-toggle :deep(.v-btn) {
+  height: 34px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--site-ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: none;
+}
+
+.operator-filter-toggle :deep(.v-btn:not(:last-child)) {
+  border-inline-end: 1px solid var(--site-line);
+}
+
+.operator-filter-toggle :deep(.v-btn:first-child) {
+  border-radius: 3px 0 0 3px;
+}
+
+.operator-filter-toggle :deep(.v-btn:last-child) {
+  border-radius: 0 3px 3px 0;
+}
+
+.operator-filter-toggle :deep(.v-btn:hover:not(:disabled)) {
+  background: var(--site-accent-soft);
+  color: var(--site-accent);
+}
+
+.operator-filter-toggle :deep(.operator-filter-button-active) {
+  background: var(--site-accent-soft);
+  color: var(--site-accent);
+}
+
+.operator-filter-toggle :deep(.v-btn:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .operator-roster-pagination {
@@ -1914,13 +2097,6 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
-.operator-editor-note {
-  margin: 12px 0 0;
-  color: var(--site-muted);
-  font-size: 11px;
-  line-height: 1.6;
-}
-
 /* ---- 页脚 ---- */
 .common-data-footer {
   display: flex;
@@ -1955,13 +2131,7 @@ onBeforeUnmount(() => {
   }
 
   .operator-roster-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .operator-filter-reset {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
+    gap: 12px 16px;
   }
 
   .operator-account-action-bar {
@@ -1983,7 +2153,7 @@ onBeforeUnmount(() => {
   }
 
   .operator-manual-status {
-    justify-self: start;
+    flex: 1 1 auto;
   }
 
   .operator-manual-actions {
@@ -1991,7 +2161,12 @@ onBeforeUnmount(() => {
   }
 
   .operator-roster-search {
-    padding: 14px 18px 18px;
+    width: 100%;
+  }
+
+  .operator-search-field {
+    flex: 1 1 auto;
+    width: 100%;
   }
 
 }
@@ -2029,16 +2204,7 @@ onBeforeUnmount(() => {
   }
 
   .operator-roster-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 14px 18px;
-  }
-
-  .operator-filter-reset {
-    grid-column: 2;
-  }
-
-  .operator-filter-field {
-    grid-column: 1 / -1;
   }
 
   .operator-editor-summary {

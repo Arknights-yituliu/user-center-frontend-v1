@@ -52,14 +52,57 @@ const props = withDefaults(
 const route = useRoute()
 
 const GAMES: GameScope[] = ['arknights', 'endfield']
-const SKIP_DESTINATION_KEY = 'skip'
 
 const loggedIn = ref(Boolean(getTclToken()))
 const step = ref<1 | 2 | 3>(1)
-const selectedAkDestinationKey = ref(SKIP_DESTINATION_KEY)
-const selectedEfDestinationKey = ref(SKIP_DESTINATION_KEY)
+const selectedAkDestinationKey = ref('')
+const selectedEfDestinationKey = ref('')
 const akDestinationTouched = ref(false)
 const efDestinationTouched = ref(false)
+const akSourceTouched = ref(false)
+const efSourceTouched = ref(false)
+
+type LinkedSklandTarget =
+  | {
+      game: 'arknights'
+      akUid?: string
+      source?: 'skland' | 'manual'
+      nickname?: string
+      serverName?: string
+    }
+  | {
+      game: 'endfield'
+      roleId?: string
+      serverId?: string
+    }
+
+function queryString(value: unknown): string {
+  const first = Array.isArray(value) ? value[0] : value
+  return typeof first === 'string' ? first.trim() : ''
+}
+
+const linkedSklandTarget = computed<LinkedSklandTarget | null>(() => {
+  const game = queryString(route.query.sklandGame)
+  if (game === 'arknights') {
+    const akUid = queryString(route.query.sklandAkUid)
+    const source = queryString(route.query.sklandAkSource)
+    if (!akUid && !queryString(route.query.sklandNickname)) return null
+    return {
+      game,
+      akUid: akUid || undefined,
+      source: source === 'manual' || source === 'skland' ? source : undefined,
+      nickname: queryString(route.query.sklandNickname) || undefined,
+      serverName: queryString(route.query.sklandServerName) || undefined,
+    }
+  }
+  if (game === 'endfield') {
+    const roleId = queryString(route.query.sklandRoleId)
+    const serverId = queryString(route.query.sklandServerId)
+    if (!roleId) return null
+    return { game, roleId, serverId }
+  }
+  return null
+})
 
 /* ---------- 绑定与选择 ---------- */
 
@@ -202,7 +245,7 @@ function destinationMatchesSource(
   source: SklandTarget | null,
   destination: ImportDestination,
 ): boolean {
-  if (!source || source.game !== destination.game) return false
+  if (!source || destination.kind !== 'existing' || source.game !== destination.game) return false
   if (source.game === 'arknights' && destination.game === 'arknights') {
     return source.akUid === destination.akUid && destination.source === 'skland'
   }
@@ -216,21 +259,9 @@ function recommendedDestinationKey(
   destinations: ImportDestination[],
   source: SklandTarget | null,
 ): string {
-  if (!source) return SKIP_DESTINATION_KEY
-
-  const matching = destinations.filter((destination) =>
-    destinationMatchesSource(source, destination),
-  )
+  if (!source || props.accountsLoading || props.accountsError) return ''
   return (
-    matching.find(
-      (destination) =>
-        destination.kind === 'existing' &&
-        destination.game === 'arknights' &&
-        destination.source === 'skland',
-    )?.key ??
-    matching.find((destination) => destination.kind === 'existing')?.key ??
-    matching.find((destination) => destination.kind === 'new')?.key ??
-    SKIP_DESTINATION_KEY
+    destinations.find((destination) => destinationMatchesSource(source, destination))?.key ?? ''
   )
 }
 
@@ -239,21 +270,36 @@ function syncDestinationSelection(game: GameScope): void {
   const touched = game === 'arknights' ? akDestinationTouched : efDestinationTouched
   const destinations = game === 'arknights' ? akDestinations.value : efDestinations.value
   const source = game === 'arknights' ? selectedAk.value : selectedEf.value
-  const valid =
-    selectedKey.value === SKIP_DESTINATION_KEY ||
-    destinations.some((item) => item.key === selectedKey.value)
-  if (touched.value && valid) return
-  selectedKey.value = recommendedDestinationKey(destinations, source)
+  const valid = !selectedKey.value || destinations.some((item) => item.key === selectedKey.value)
+  const matchingKey = recommendedDestinationKey(destinations, source)
+
+  if (matchingKey) {
+    selectedKey.value = matchingKey
+    touched.value = false
+    return
+  }
+  if (!valid || !touched.value) selectedKey.value = ''
 }
 
 function onSelectSource(game: GameScope, key: string): void {
+  const targets = game === 'arknights' ? akTargets.value : efTargets.value
+  if (key && !targets.some((target) => target.key === key)) return
+
+  const touched = game === 'arknights' ? akSourceTouched : efSourceTouched
+  const destinationTouched = game === 'arknights' ? akDestinationTouched : efDestinationTouched
+  touched.value = true
+  destinationTouched.value = false
   selectTarget(game, key)
   syncDestinationSelection(game)
 }
 
 function onSelectDestination(game: GameScope, key: string): void {
   const source = game === 'arknights' ? selectedAk.value : selectedEf.value
-  if (key !== SKIP_DESTINATION_KEY && !source) return
+  const destinations = game === 'arknights' ? akDestinations.value : efDestinations.value
+  if (!source || !destinations.some((destination) => destination.key === key)) return
+
+  const matchingKey = recommendedDestinationKey(destinations, source)
+  if (matchingKey && matchingKey !== key) return
 
   if (game === 'arknights') {
     selectedAkDestinationKey.value = key
@@ -262,15 +308,99 @@ function onSelectDestination(game: GameScope, key: string): void {
     selectedEfDestinationKey.value = key
     efDestinationTouched.value = true
   }
-  toggleScope(game, key !== SKIP_DESTINATION_KEY && Boolean(source))
+  toggleScope(game, Boolean(source))
 }
 
 function resetDestinationState(): void {
-  selectedAkDestinationKey.value = SKIP_DESTINATION_KEY
-  selectedEfDestinationKey.value = SKIP_DESTINATION_KEY
+  selectedAkDestinationKey.value = ''
+  selectedEfDestinationKey.value = ''
   akDestinationTouched.value = false
   efDestinationTouched.value = false
+  akSourceTouched.value = false
+  efSourceTouched.value = false
 }
+
+function sameText(left: string | undefined, right: string | undefined): boolean {
+  return Boolean(left && right && left.trim() === right.trim())
+}
+
+function linkedSourceScore(target: SklandTarget, linked: LinkedSklandTarget): number {
+  if (target.game !== linked.game) return -1
+
+  if (target.game === 'arknights' && linked.game === 'arknights') {
+    let score = 0
+    if (linked.akUid && target.akUid === linked.akUid) score += 100
+    if (sameText(target.nickname, linked.nickname)) score += 20
+    if (sameText(target.serverName, linked.serverName)) score += 10
+    return score > 0 ? score : -1
+  }
+
+  if (target.game === 'endfield' && linked.game === 'endfield') {
+    return target.roleId === linked.roleId && target.serverId === linked.serverId ? 100 : -1
+  }
+  return -1
+}
+
+function userSideRank(target: SklandTarget): number {
+  if (target.game === 'arknights') {
+    const index = props.akAccounts.findIndex(
+      (account) => account.akUid === target.akUid && (account.source ?? 'skland') === 'skland',
+    )
+    return index >= 0 ? index : Number.MAX_SAFE_INTEGER
+  }
+
+  const index = props.efAccounts.findIndex(
+    (account) => account.roleId === target.roleId && account.serverId === target.serverId,
+  )
+  return index >= 0 ? index : Number.MAX_SAFE_INTEGER
+}
+
+function linkedSourceKey(game: GameScope): string {
+  const linked = linkedSklandTarget.value
+  if (!linked || linked.game !== game) return ''
+
+  const targets = game === 'arknights' ? akTargets.value : efTargets.value
+  return (
+    targets
+      .map((target, index) => ({ target, index, score: linkedSourceScore(target, linked) }))
+      .filter((item) => item.score > 0)
+      .sort(
+        (left, right) =>
+          right.score - left.score ||
+          userSideRank(left.target) - userSideRank(right.target) ||
+          left.index - right.index,
+      )[0]?.target.key ?? ''
+  )
+}
+
+function applyLinkedSourceSelection(game: GameScope): void {
+  const touched = game === 'arknights' ? akSourceTouched : efSourceTouched
+  if (touched.value) return
+
+  const linked = linkedSklandTarget.value
+  if (!linked || linked.game !== game) return
+
+  const targets = game === 'arknights' ? akTargets.value : efTargets.value
+  if (!targets.length) return
+
+  const nextKey = linkedSourceKey(game)
+  const selectedKey = game === 'arknights' ? selectedAkKey : selectedEfKey
+  const destinationTouched = game === 'arknights' ? akDestinationTouched : efDestinationTouched
+  if (selectedKey.value === nextKey) return
+
+  selectTarget(game, nextKey)
+  destinationTouched.value = false
+  syncDestinationSelection(game)
+}
+
+watch(
+  [akTargets, efTargets, linkedSklandTarget, () => props.akAccounts, () => props.efAccounts],
+  () => {
+    applyLinkedSourceSelection('arknights')
+    applyLinkedSourceSelection('endfield')
+  },
+  { immediate: true },
+)
 
 watch(
   [akDestinations, efDestinations, selectedAk, selectedEf],
@@ -284,14 +414,8 @@ watch(
 watch(
   [selectedAkDestinationKey, selectedEfDestinationKey, selectedAk, selectedEf],
   () => {
-    toggleScope(
-      'arknights',
-      selectedAkDestinationKey.value !== SKIP_DESTINATION_KEY && Boolean(selectedAk.value),
-    )
-    toggleScope(
-      'endfield',
-      selectedEfDestinationKey.value !== SKIP_DESTINATION_KEY && Boolean(selectedEf.value),
-    )
+    toggleScope('arknights', Boolean(selectedAkDestinationKey.value && selectedAk.value))
+    toggleScope('endfield', Boolean(selectedEfDestinationKey.value && selectedEf.value))
   },
   { immediate: true },
 )
