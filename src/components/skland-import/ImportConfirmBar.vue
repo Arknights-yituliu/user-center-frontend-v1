@@ -18,7 +18,10 @@ defineProps<{
       <strong>{{ target.nickname || targetUidText(target) }}</strong>
       <span class="si-confirm-meta">
         UID {{ targetUidText(target) }} ·
-        {{ target.serverName || (target.game === 'endfield' ? target.serverId : '默认') }}
+        {{
+          target.serverName ||
+          (target.game === 'endfield' ? target.serverId || '未指定' : '默认')
+        }}
       </span>
     </div>
   </div>

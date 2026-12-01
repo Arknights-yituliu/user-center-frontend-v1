@@ -4,6 +4,7 @@ import { getTclToken, tclRequest } from './request'
 export interface EfAccount {
   roleId: string
   serverId: string
+  source: string
   createTime: string | null
   updateTime: string
 }

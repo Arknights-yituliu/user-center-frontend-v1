@@ -117,9 +117,9 @@ export interface EfTarget {
 /** 任一游戏的导入目标 */
 export type SklandTarget = AkTarget | EfTarget
 
-/** 账号唯一键 */
+/** 终末地使用元组编码，避免角色或服务器 ID 内的分隔符产生键冲突。 */
 export function targetKey(game: GameScope, identity: string[]): string {
-  return [game, ...identity].join(':')
+  return game === 'endfield' ? JSON.stringify([game, ...identity]) : [game, ...identity].join(':')
 }
 
 /** 确认条展示用的 UID 文案：明日方舟是 uid，终末地是 roleId */

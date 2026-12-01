@@ -71,7 +71,7 @@ function destinationMeta(destination: ImportDestination): string {
     const source = destination.source === 'skland' ? '森空岛' : '个人存档'
     return `${destination.akUid} · ${destination.serverName || source}`
   }
-  return `roleId ${destination.roleId} · serverId ${destination.serverId || '默认'}`
+  return `roleId ${destination.roleId} · serverId ${destination.serverId || '未指定'}`
 }
 
 function isMatching(source: SklandTarget | null, destination: ImportDestination): boolean {
@@ -178,7 +178,10 @@ function destinationIsMismatched(
                 </span>
                 <span class="si-destination-meta">
                   {{ targetUidText(target) }} ·
-                  {{ target.serverName || (target.game === 'endfield' ? target.serverId : '默认') }}
+                  {{
+                    target.serverName ||
+                    (target.game === 'endfield' ? target.serverId || '未指定' : '默认')
+                  }}
                 </span>
               </span>
             </button>

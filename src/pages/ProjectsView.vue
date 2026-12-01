@@ -18,6 +18,7 @@ import endfieldIcon from '../assets/ef.webp'
 import { createMessage } from '../utils/message'
 import { copyText } from '../utils/copy-text'
 import { maskTokenMiddle } from '../utils/token-display'
+import { targetKey } from '../types/skland-import'
 
 type CommonTokenScope = 'read' | 'write'
 
@@ -270,11 +271,11 @@ function buildAccounts(akAccounts: AkAccountVO[], efAccounts: EfAccount[]): Comm
       }
     }),
     ...efAccounts.map((account) => ({
-      id: `endfield:${account.serverId}:${account.roleId}`,
+      id: targetKey('endfield', [account.serverId, account.roleId]),
       project: endfieldProject,
       icon: endfieldIcon,
       title: account.roleId,
-      subtitle: `服务器 ${account.serverId || '默认'}`,
+      subtitle: `服务器 ${account.serverId || '未指定'}`,
       gameUid: account.roleId,
       serverId: account.serverId,
       source: 'skland' as const,

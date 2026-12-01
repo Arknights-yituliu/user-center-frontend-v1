@@ -4,6 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
+import { targetKey } from '../src/types/skland-import.ts'
 
 // Exercise real page logic with deterministic PAT records, without network or Vue setup effects.
 function loadPageLogic(page, names, globals = {}) {
@@ -234,15 +235,20 @@ test('Endfield account cards retain the server returned by the account API', () 
     getTclUid: () => 'user-uid',
     arknightsIcon: 'ak-icon',
     endfieldIcon: 'ef-icon',
+    targetKey,
   })
   const accounts = page.buildAccounts(
     [],
     [
       { roleId: '42', serverId: '1' },
       { roleId: '42', serverId: '2' },
+      { roleId: '42', serverId: '' },
     ],
   )
   assert.notEqual(accounts[0].id, accounts[1].id)
   assert.equal(accounts[0].serverId, '1')
   assert.equal(accounts[1].serverId, '2')
+  assert.equal(accounts[2].serverId, '')
+  assert.equal(accounts[2].subtitle, '服务器 未指定')
+  assert.equal(new Set(accounts.map((account) => account.id)).size, 3)
 })

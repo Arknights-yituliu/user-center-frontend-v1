@@ -10,6 +10,7 @@ import {
 } from '../api/user-center/ef-account-api'
 import { getTclToken } from '../api/user-center/request'
 import endfieldIcon from '../assets/ef.webp'
+import sklandIcon from '../assets/skland.webp'
 
 const accounts = ref<EfAccount[]>([])
 const accountsLoading = ref(false)
@@ -168,9 +169,15 @@ void loadAccounts()
             :disabled="accountsLoading"
             @click="selectedCloudKey = accountKey(account)"
           >
-            <v-icon icon="mdi-account-box-outline" size="26" />
+            <span class="account-card-heading">
+              <v-icon icon="mdi-account-box-outline" size="26" />
+              <span v-if="account.source === 'skland'" class="account-source">
+                <img :src="sklandIcon" alt="" width="16" height="16" />
+                森空岛
+              </span>
+            </span>
             <strong>UID {{ account.roleId }}</strong>
-            <span>服务器 {{ account.serverId || '默认' }}</span>
+            <span>服务器 {{ account.serverId || '未指定' }}</span>
             <small>最近导入：{{ formatTime(account.updateTime) }}</small>
           </button>
         </div>
@@ -302,6 +309,26 @@ void loadAccounts()
 .account-card small {
   color: var(--site-muted);
   font-size: 12px;
+}
+.account-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.account-card .account-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  background: var(--site-accent-soft);
+  color: var(--site-ink);
+  font-weight: 600;
+}
+.account-source img {
+  border-radius: 3px;
+  object-fit: contain;
 }
 .archive-meta {
   display: flex;

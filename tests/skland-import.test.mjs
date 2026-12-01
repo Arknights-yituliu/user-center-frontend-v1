@@ -243,6 +243,20 @@ test('endfield targets drop deleted bindings, normalize IDs and deduplicate role
   assert.equal(target.userId, 'acct')
 })
 
+test('Endfield source keys preserve identities containing separators', () => {
+  const { efAdapter } = setup()
+  const targets = efAdapter.parseEfTargets(bindingPayload({
+    ef: [{ uid: 'account', roles: [
+      efRole({ serverId: 'a:b', roleId: 'c' }),
+      efRole({ serverId: 'a', roleId: 'b:c' }),
+    ] }],
+  }))
+  assert.deepEqual(Array.from(targets, (target) => JSON.parse(target.key)), [
+    ['endfield', 'a:b', 'c'],
+    ['endfield', 'a', 'b:c'],
+  ])
+})
+
 test('Arknights uploads the selected binding profile inside playerInfo with string channel IDs', async () => {
   for (const profile of [
     { nickName: '所选刀客塔', channelName: 'B服', channelMasterId: '2' },
@@ -456,6 +470,27 @@ test('Endfield uploads the selected role profile and keeps missing or empty meta
   }
 })
 
+test('Endfield rejects a different role or server before issuing requests', async () => {
+  const { calls, importer } = setup()
+  const source = {
+    game: 'endfield', key: '["endfield","1","42"]', roleId: '42', serverId: '1',
+    userId: '123', nickname: '', serverName: '', serverType: '', isDefault: true,
+  }
+  for (const [roleId, serverId] of [['43', '1'], ['42', '2']]) {
+    await importer.run(credential, [{
+      source,
+      destination: {
+        game: 'endfield', key: `existing:${JSON.stringify(['endfield', serverId, roleId])}`, kind: 'existing',
+        roleId, serverId, nickname: '', serverName: '', serverType: '',
+      },
+    }])
+    assert.equal(importer.results.value[0].ok, false)
+    assert.equal(importer.errors.value[0].stage, 'upload')
+    assert.match(importer.errors.value[0].message, /相同角色和服务器/)
+  }
+  assert.equal(calls.length, 0)
+})
+
 test('one side failing does not block the other and never retries', async () => {
   const { importer, responses, calls } = setup({ akSaveResponse: { code: 60002, msg: '外部系统接口调用异常' } })
   responses.push(
@@ -466,7 +501,7 @@ test('one side failing does not block the other and never retries', async () => 
   )
 
   const akTarget = { game: 'arknights', key: 'arknights:1001', akUid: '1001', nickname: '刀客塔', serverName: '官服', isDefault: true }
-  const efTarget = { game: 'endfield', key: 'endfield:1:42', roleId: '42', serverId: '1', userId: '123', nickname: '管理员', serverName: '官服', isDefault: false }
+  const efTarget = { game: 'endfield', key: '["endfield","1","42"]', roleId: '42', serverId: '1', userId: '123', nickname: '管理员', serverName: '官服', isDefault: false }
 
   await importer.run(credential, [akTarget, efTarget])
 
@@ -490,7 +525,7 @@ test('unchecked games produce neither fetch nor upload requests', async () => {
   importer.scope.endfield = false
 
   const akTarget = { game: 'arknights', key: 'arknights:1001', akUid: '1001', nickname: '刀客塔', serverName: '官服', isDefault: true }
-  const efTarget = { game: 'endfield', key: 'endfield:1:42', roleId: '42', serverId: '1', userId: '123', nickname: '管理员', serverName: '官服', isDefault: false }
+  const efTarget = { game: 'endfield', key: '["endfield","1","42"]', roleId: '42', serverId: '1', userId: '123', nickname: '管理员', serverName: '官服', isDefault: false }
 
   await importer.run(credential, [akTarget, efTarget])
 
@@ -515,7 +550,7 @@ test('uploads use the formal session even when a temporary OAuth token exists', 
   )
 
   const akTarget = { game: 'arknights', key: 'arknights:1001', akUid: '1001', nickname: '刀客塔', serverName: '官服', isDefault: true }
-  const efTarget = { game: 'endfield', key: 'endfield:1:42', roleId: '42', serverId: '1', userId: '123', nickname: '管理员', serverName: '官服', isDefault: false }
+  const efTarget = { game: 'endfield', key: '["endfield","1","42"]', roleId: '42', serverId: '1', userId: '123', nickname: '管理员', serverName: '官服', isDefault: false }
 
   await importer.run(credential, [akTarget, efTarget])
 

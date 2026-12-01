@@ -10,6 +10,7 @@ import {
   type EfImportDestination,
   type EfTarget,
   type ImportOutcome,
+  type SklandImportError,
 } from '../types/skland-import'
 
 /**
@@ -102,6 +103,15 @@ export async function importEfData(
     nickname: target.nickname,
   },
 ): Promise<ImportOutcome> {
+  if (target.roleId !== destination.roleId || target.serverId !== destination.serverId) {
+    const mismatch: SklandImportError = {
+      game: 'endfield',
+      stage: 'upload',
+      message: '终末地导入仅支持相同角色和服务器的档案。',
+    }
+    throw mismatch
+  }
+
   let detail
   try {
     detail = await getEndfieldCardDetail(credential, {

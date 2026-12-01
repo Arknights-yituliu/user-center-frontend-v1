@@ -14,14 +14,15 @@ import { useSklandImport } from '../composables/useSklandImport'
 import { getTclToken } from '../api/user-center/request'
 import type { AkAccountVO } from '../api/user-center/ak-account-api'
 import type { EfAccount } from '../api/user-center/ef-account-api'
-import type {
-  AkDataSource,
-  AkImportDestination,
-  EfImportDestination,
-  GameScope,
-  ImportDestination,
-  ImportSelection,
-  SklandTarget,
+import {
+  targetKey,
+  type AkDataSource,
+  type AkImportDestination,
+  type EfImportDestination,
+  type GameScope,
+  type ImportDestination,
+  type ImportSelection,
+  type SklandTarget,
 } from '../types/skland-import'
 import '../assets/css/skland-import.scss'
 
@@ -168,10 +169,6 @@ function akDestinationKey(source: AkDataSource, akUid: string): string {
   return `existing:arknights:${source}:${akUid}`
 }
 
-function efDestinationKey(roleId: string, serverId: string): string {
-  return `existing:endfield:${serverId}:${roleId}`
-}
-
 function akDestinationFromAccount(account: AkAccountVO): AkImportDestination {
   const source = account.source
   return {
@@ -189,7 +186,7 @@ function akDestinationFromAccount(account: AkAccountVO): AkImportDestination {
 function efDestinationFromAccount(account: EfAccount): EfImportDestination {
   return {
     game: 'endfield',
-    key: efDestinationKey(account.roleId, account.serverId),
+    key: `existing:${targetKey('endfield', [account.serverId, account.roleId])}`,
     kind: 'existing',
     roleId: account.roleId,
     serverId: account.serverId,
@@ -224,10 +221,16 @@ const akDestinations = computed<AkImportDestination[]>(() => {
 })
 
 const efDestinations = computed<EfImportDestination[]>(() => {
-  const destinations = props.efAccounts.map(efDestinationFromAccount)
   const source = selectedEf.value
-  if (source) {
-    destinations.push({
+  if (!source) return []
+
+  const existing = props.efAccounts
+    .map(efDestinationFromAccount)
+    .find((destination) => destinationMatchesSource(source, destination))
+  if (existing) return [existing]
+
+  return [
+    {
       game: 'endfield',
       key: `new:${source.key}`,
       kind: 'new',
@@ -236,9 +239,8 @@ const efDestinations = computed<EfImportDestination[]>(() => {
       serverType: source.serverType,
       serverName: source.serverName,
       nickname: source.nickname,
-    })
-  }
-  return uniqueDestinations(destinations)
+    },
+  ]
 })
 
 function destinationMatchesSource(
