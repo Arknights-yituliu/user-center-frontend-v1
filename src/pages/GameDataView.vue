@@ -162,7 +162,9 @@ function normalizeFilterSelection<T extends FilterValue>(
 
   if (!selectedOptions.length) {
     // 禁止全空：点击最后一个选项时保持当前选择。
-    return currentOptions.length ? currentOptions : options.length ? [options[0]] : ['all']
+    if (currentOptions.length) return currentOptions
+    const firstOption = options[0]
+    return firstOption === undefined ? ['all'] : [firstOption]
   }
   return selectedOptions
 }
