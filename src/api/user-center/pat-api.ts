@@ -86,8 +86,8 @@ export interface IssuePatParams {
   name: string
   /** 有效期（秒），必须大于 0 */
   expiresIn: number
-  /** 期望的权限范围（逗号分隔），只能收敛不能扩权；省略取可自助范围全集 */
-  scope?: string
+  /** 必填，至少一个系统可自助签发的权限标识，多个用英文逗号分隔 */
+  scope: string
   /** 目标客户端，PAT 只支持个人令牌，留空或传平台客户端 */
   clientId?: string
   /** 绑定的游戏账号；新令牌取数需要 game_uid，终末地按实际绑定填写 server_id */
@@ -103,9 +103,9 @@ export function issuePat(params: IssuePatParams): Promise<TclResponse<PatIssueVO
   const body: Record<string, unknown> = {
     name: params.name,
     expires_in: params.expiresIn,
+    scope: params.scope,
     client_id: params.clientId || TCL_CLIENT_ID,
   }
-  if (params.scope) body.scope = params.scope
   if (params.payload) body.payload = params.payload
   return tclRequest<PatIssueVO>({
     method: 'POST',
