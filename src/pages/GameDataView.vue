@@ -53,7 +53,13 @@ const isLoadingAccounts = ref(false)
 /** 当前查看干员数据的账号 uid，空串表示未选择 */
 const activeAkUid = ref('')
 const activeSource = ref<AkDataSource>('skland')
-const deleteAccountDialog = ref(false)
+const deleteTarget = ref<AkAccountVO | null>(null)
+const deleteAccountDialog = computed({
+  get: () => deleteTarget.value !== null,
+  set: (open: boolean) => {
+    if (!open) deleteTarget.value = null
+  },
+})
 const isDeletingProfile = ref(false)
 const isCreatingProfile = ref(false)
 const isEditingAccountNote = ref(false)
@@ -87,9 +93,6 @@ const activeAccount = computed(() =>
     (account) =>
       account.akUid === activeAkUid.value && account.source === activeSource.value,
   ),
-)
-const activeAccountName = computed(() =>
-  activeAccount.value ? accountDisplayName(activeAccount.value) : '',
 )
 const activeAccountRemark = computed(() => activeAccount.value?.note ?? '')
 const activeReadToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.read))
@@ -347,12 +350,12 @@ async function createManualProfile(): Promise<void> {
 }
 
 async function submitDeleteProfile(): Promise<void> {
-  const account = activeAccount.value
-  if (!account || account.source === 'skland' || isDeletingProfile.value) return
-  const uid = account.akUid
+  const account = deleteTarget.value
+  if (!account || isDeletingProfile.value) return
+  const { akUid, source } = account
   isDeletingProfile.value = true
   try {
-    await deleteAkProfile(uid)
+    await deleteAkProfile(akUid, source)
     const key = accountKey(account)
     delete editingDrafts.value[key]
     accounts.value = accounts.value.filter((item) => accountKey(item) !== key)
@@ -362,9 +365,13 @@ async function submitDeleteProfile(): Promise<void> {
       operators.value = []
       isManualEditing.value = false
       sourceLoadError.value = false
+      cancelAccountNoteEdit()
     }
     deleteAccountDialog.value = false
-    createMessage({ text: `已删除个人存档 ${uid}`, type: 'success' })
+    createMessage({
+      text: source === 'skland' ? `已解除森空岛账号 ${akUid} 的绑定` : `已删除个人存档 ${akUid}`,
+      type: 'success',
+    })
     await loadAccounts()
   } catch {
     // 请求层显示删除失败的原因。
@@ -920,14 +927,16 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <div v-if="activeSource !== 'skland'" class="operator-account-action-row">
+          <div v-if="activeAccount" class="operator-account-action-row">
             <button
               class="operator-account-action operator-account-action-danger"
-              :disabled="isSavingManual || isLoadingOperators"
+              :disabled="
+                isSavingManual || isLoadingAccounts || isLoadingOperators || isSavingAccountNote
+              "
               type="button"
-              @click="deleteAccountDialog = true"
+              @click="deleteTarget = activeAccount ?? null"
             >
-              删除游戏档案
+              {{ activeAccount.source === 'skland' ? '解除森空岛绑定' : '删除游戏档案' }}
             </button>
           </div>
         </div>
@@ -936,10 +945,18 @@ onBeforeUnmount(() => {
 
     <v-dialog v-model="deleteAccountDialog" :persistent="isDeletingProfile" max-width="460">
       <v-card rounded="4">
-        <v-card-title>删除游戏档案</v-card-title>
+        <v-card-title>
+          {{ deleteTarget?.source === 'skland' ? '解除森空岛绑定' : '删除游戏档案' }}
+        </v-card-title>
         <v-card-text>
-          <p>确认删除选中的游戏档案？</p>
-          <strong class="operator-delete-target">{{ activeAccountName }}</strong>
+          <p v-if="deleteTarget?.source === 'skland'">
+            解除当前酸橙云账号与此森空岛账号的绑定，共享游戏数据会保留。
+          </p>
+          <p v-else>删除此个人存档及其中的干员数据。</p>
+          <strong v-if="deleteTarget" class="operator-delete-target">
+            {{ accountDisplayName(deleteTarget) }}
+            <template v-if="deleteTarget.nickName?.trim()"> · UID {{ deleteTarget.akUid }}</template>
+          </strong>
         </v-card-text>
         <v-card-actions class="operator-delete-actions">
           <v-btn variant="text" :disabled="isDeletingProfile" @click="deleteAccountDialog = false">
@@ -948,13 +965,11 @@ onBeforeUnmount(() => {
           <v-btn
             color="error"
             prepend-icon="mdi-delete-outline"
+            :disabled="!deleteTarget"
             :loading="isDeletingProfile"
             @click="submitDeleteProfile"
           >
-            确认删除
-          </v-btn>
-          <v-btn variant="text" :disabled="isDeletingProfile" @click="deleteAccountDialog = false">
-            取消
+            {{ deleteTarget?.source === 'skland' ? '确认解绑' : '确认删除' }}
           </v-btn>
         </v-card-actions>
       </v-card>
