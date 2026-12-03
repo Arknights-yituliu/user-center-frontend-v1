@@ -19,7 +19,7 @@ export interface AkAccountVO {
   channelName?: string | null
   /** 数据来源，个人存档的 akUid 为完整存档 UID */
   source: AkDataSource
-  /** 个人存档备注 */
+  /** 游戏档案备注 */
   note?: string | null
   /** 是否为用户设置的默认数据来源 */
   defaultFlag?: boolean
@@ -177,6 +177,26 @@ export function listAkAccounts(): Promise<TclResponse<AkAccountVO[]>> {
   return tclRequest<AkAccountVO[]>({
     method: 'GET',
     url: '/user/ak-accounts',
+    token: getTclToken(),
+  })
+}
+
+export interface AkAccountNoteVO {
+  akUid: string
+  source: AkDataSource
+  note: string | null
+}
+
+/** 更新指定档案的备注，传入空字符串时清空。 */
+export function updateAkAccountNote(
+  akUid: string,
+  source: AkDataSource,
+  note: string,
+): Promise<TclResponse<AkAccountNoteVO>> {
+  return tclRequest<AkAccountNoteVO>({
+    method: 'POST',
+    url: '/user/ak-accounts/note/update',
+    data: { akUid, source, note },
     token: getTclToken(),
   })
 }

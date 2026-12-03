@@ -9,6 +9,7 @@ import {
   getAkOperators,
   listAkAccounts,
   saveAkOperators,
+  updateAkAccountNote,
   type AkAccountVO,
   type AkOperatorVO,
 } from '../api/user-center/ak-account-api'
@@ -44,7 +45,7 @@ import sklandIcon from '../assets/skland.webp'
 
 /** 每页展示的干员行数，保持单页渲染量可控。 */
 const PAGE_SIZE = 50
-const ACCOUNT_NOTE_MAX_LENGTH = 12
+const ACCOUNT_NOTE_MAX_LENGTH = 255
 
 const accounts = ref<AkAccountVO[]>([])
 const isLoadingAccounts = ref(false)
@@ -56,8 +57,8 @@ const deleteAccountDialog = ref(false)
 const isDeletingProfile = ref(false)
 const isCreatingProfile = ref(false)
 const isEditingAccountNote = ref(false)
+const isSavingAccountNote = ref(false)
 const accountNoteDraft = ref('')
-const accountNotes = ref<Record<string, string>>({})
 const importMethodMenuRef = ref<HTMLElement | null>(null)
 const isImportMethodMenuOpen = ref(false)
 const pats = ref<PatVO[]>([])
@@ -90,9 +91,7 @@ const activeAccount = computed(() =>
 const activeAccountName = computed(() =>
   activeAccount.value ? accountDisplayName(activeAccount.value) : '',
 )
-const activeAccountRemark = computed(() =>
-  activeAccount.value ? accountRemark(activeAccount.value) : '',
-)
+const activeAccountRemark = computed(() => activeAccount.value?.note ?? '')
 const activeReadToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.read))
 const activeWriteToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.write))
 const currentDrafts = computed(() => editingDrafts.value[sourceKey.value] || {})
@@ -301,10 +300,6 @@ function accountChannelName(account: Pick<AkAccountVO, 'channelName'>): string {
   return account.channelName?.trim() || ''
 }
 
-function accountRemark(account: AkAccountVO): string {
-  return accountNotes.value[accountKey(account)] ?? account.note ?? ''
-}
-
 function toggleImportMethodMenu(): void {
   isImportMethodMenuOpen.value = !isImportMethodMenuOpen.value
 }
@@ -360,7 +355,6 @@ async function submitDeleteProfile(): Promise<void> {
     await deleteAkProfile(uid)
     const key = accountKey(account)
     delete editingDrafts.value[key]
-    delete accountNotes.value[key]
     accounts.value = accounts.value.filter((item) => accountKey(item) !== key)
     if (sourceKey.value === key) {
       activeAkUid.value = ''
@@ -394,12 +388,23 @@ function startAccountNoteEdit(): void {
   isEditingAccountNote.value = true
 }
 
-function confirmAccountNoteEdit(): void {
-  if (!activeAccount.value) return
-  const key = accountKey(activeAccount.value)
-  accountNotes.value = { ...accountNotes.value, [key]: accountNoteDraft.value }
-  isEditingAccountNote.value = false
-  accountNoteDraft.value = ''
+async function confirmAccountNoteEdit(): Promise<void> {
+  const account = activeAccount.value
+  if (!account || !isEditingAccountNote.value || isSavingAccountNote.value) return
+  const key = accountKey(account)
+  isSavingAccountNote.value = true
+  try {
+    const { data } = await updateAkAccountNote(account.akUid, account.source, accountNoteDraft.value)
+    accounts.value = accounts.value.map((item) =>
+      accountKey(item) === key ? { ...item, note: data.note } : item,
+    )
+    if (sourceKey.value === key) cancelAccountNoteEdit()
+    createMessage({ text: '档案备注已保存', type: 'success' })
+  } catch {
+    // 请求层展示错误，保留草稿以便重试。
+  } finally {
+    isSavingAccountNote.value = false
+  }
 }
 
 function cancelAccountNoteEdit(): void {
@@ -721,8 +726,8 @@ onBeforeUnmount(() => {
               {{ accountChannelName(account) }}
             </span>
           </span>
-          <span v-if="accountRemark(account)" class="operator-account-card-subtitle">
-            {{ accountRemark(account) }}
+          <span v-if="account.note" class="operator-account-card-subtitle">
+            {{ account.note }}
           </span>
           <span class="operator-account-card-meta">
             <small>游戏 UID</small>
@@ -876,8 +881,15 @@ onBeforeUnmount(() => {
           <div class="operator-account-action-row">
             <span class="operator-account-action-label">档案备注</span>
             <div v-if="!isEditingAccountNote" class="operator-account-action-options">
-              <span class="operator-account-note-value">{{ activeAccountRemark }}</span>
-              <button class="operator-account-action" type="button" @click="startAccountNoteEdit">
+              <span class="operator-account-note-value" :title="activeAccountRemark">
+                {{ activeAccountRemark }}
+              </span>
+              <button
+                class="operator-account-action"
+                type="button"
+                :disabled="isSavingAccountNote"
+                @click="startAccountNoteEdit"
+              >
                 编辑
               </button>
             </div>
@@ -887,12 +899,23 @@ onBeforeUnmount(() => {
                 class="operator-account-note-input"
                 type="text"
                 :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
+                :disabled="isSavingAccountNote"
                 aria-label="档案备注"
               />
-              <button class="operator-account-action" type="button" @click="confirmAccountNoteEdit">
-                确认
+              <button
+                class="operator-account-action"
+                type="button"
+                :disabled="isSavingAccountNote"
+                @click="confirmAccountNoteEdit"
+              >
+                {{ isSavingAccountNote ? '保存中…' : '确认' }}
               </button>
-              <button class="operator-account-action" type="button" @click="cancelAccountNoteEdit">
+              <button
+                class="operator-account-action"
+                type="button"
+                :disabled="isSavingAccountNote"
+                @click="cancelAccountNoteEdit"
+              >
                 取消
               </button>
             </div>
