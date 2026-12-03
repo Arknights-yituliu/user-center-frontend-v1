@@ -71,6 +71,7 @@ test('PAT management sends the new server field without dropping source metadata
   const requests = []
   const api = loadModule('../src/api/user-center/pat-api.ts', {
     './request': {
+      getTclToken: () => 'formal-session',
       tclRequest: async (config) => {
         requests.push(config)
         return { code: 200 }
@@ -81,6 +82,17 @@ test('PAT management sends the new server field without dropping source metadata
   const payload = { game_uid: '42', server_id: '2', game_name: '终末地', source: 'web' }
   await api.issuePat({ name: '终末地', expiresIn: 3600, scope: 'endfield-data.read', payload })
   assert.equal(requests[0].url, '/user/pat')
+  assert.equal(requests[0].token, 'formal-session')
   assert.equal(requests[0].data.payload, payload)
   assert.equal(requests[0].data.expires_in, 3600)
+  await api.listPatScopes()
+  assert.equal(requests[1].url, '/open/oauth/scopes')
+  assert.equal(requests[1].auth, false)
+  await api.issuePat({ name: '游戏读 PAT', expiresIn: 3600, scope: 'gama-data.read' })
+  assert.equal(requests[2].data.scope, 'gama-data.read')
+  assert.equal('payload' in requests[2].data, false)
+  await api.revokePat(42)
+  assert.equal(requests[3].url, '/user/pat/revoke')
+  assert.equal(requests[3].token, 'formal-session')
+  assert.deepEqual({ ...requests[3].data }, { id: 42 })
 })

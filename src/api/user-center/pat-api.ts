@@ -1,4 +1,4 @@
-import { tclRequest, type TclResponse } from './request'
+import { getTclToken, tclRequest, type TclResponse } from './request'
 import { TCL_CLIENT_ID } from './client-id'
 
 /**
@@ -12,7 +12,7 @@ import { TCL_CLIENT_ID } from './client-id'
  *
  * 与旧的「自定义有效期 access_token」链路（`/user/oauth/custom-tokens/**`，2026-11-19 已删除）相比：
  * - 签发出来的是 PAT 而不是 access_token，只能用 `/pat/**` 消费，`/oauth2/**` 不认；
- * - 令牌要读哪个游戏账号，写在 `payload.game_uid` 里，终末地另用 `server_id` 指定服务器；
+ * - 可用 `payload.game_uid` 指定读取账号或存档，终末地另用 `server_id` 指定服务器；
  *   签发后不可修改（改账号或服务器只能撤销重签）；
  * - 撤销按记录 `id` 定位，不再按明文。
  *
@@ -24,7 +24,7 @@ import { TCL_CLIENT_ID } from './client-id'
  * PAT 绑定的自定义结构（`PatPayload`）
  *
  * 后端支持下列四个字段，未定义的键在反序列化时被静默忽略：
- * - `game_uid`：明日方舟账号 UID / 终末地角色 roleId，新令牌读取游戏数据时必须有值；
+ * - `game_uid`：明日方舟预设读取目标或终末地角色 roleId，新令牌读取终末地玩家数据时必填；
  * - `server_id`：终末地服务器 ID，省略或空白按空串精确定位，不能自动切换其它服务器；
  * - `game_name`：仅随签发与列表透传，不参与取数；
  * - `source`：明日方舟读取时，带前缀的令牌仅在 source 为 skland 时读取森空岛，其他值或省略时读取个人存档。
@@ -90,8 +90,18 @@ export interface IssuePatParams {
   scope: string
   /** 目标客户端，PAT 只支持个人令牌，留空或传平台客户端 */
   clientId?: string
-  /** 绑定的游戏账号；新令牌取数需要 game_uid，终末地按实际绑定填写 server_id */
+  /** 可选读取目标，终末地玩家数据读取须按实际绑定填写 game_uid 和 server_id */
   payload?: PatPayload
+}
+
+export interface PatScopeOption {
+  code: string
+  desc: string
+}
+
+/** 后端允许用户自行签发的权限，不含管理员专用权限。 */
+export function listPatScopes(): Promise<TclResponse<PatScopeOption[]>> {
+  return tclRequest<PatScopeOption[]>({ url: '/open/oauth/scopes', auth: false })
 }
 
 /**
@@ -111,6 +121,7 @@ export function issuePat(params: IssuePatParams): Promise<TclResponse<PatIssueVO
     method: 'POST',
     url: '/user/pat',
     data: body,
+    token: getTclToken(),
   })
 }
 
@@ -122,6 +133,7 @@ export function listPats(): Promise<TclResponse<PatVO[]>> {
   return tclRequest<PatVO[]>({
     method: 'GET',
     url: '/user/pat/list',
+    token: getTclToken(),
   })
 }
 
@@ -135,6 +147,7 @@ export function revokePat(id: number): Promise<TclResponse<null>> {
     method: 'POST',
     url: '/user/pat/revoke',
     data: { id },
+    token: getTclToken(),
   })
 }
 

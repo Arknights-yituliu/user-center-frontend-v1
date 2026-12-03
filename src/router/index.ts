@@ -116,7 +116,7 @@ const router = createRouter({
     },
     { path: '/user/endfield-game-data', redirect: { name: 'ENDFIELD_GAME_DATA' } },
     {
-      // 数据导入：森空岛导入、JSON 导入与第三方授权统一由一个页面承载
+      // 数据导入：森空岛导入、JSON 导入与 PAT 签发
       path: '/gamedata-import',
       name: 'GAME_DATA_IMPORT',
       component: () => import('../pages/GameDataImportView.vue'),

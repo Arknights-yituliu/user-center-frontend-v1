@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import AkOperatorPreview from '../components/AkOperatorPreview.vue'
+import GamePatIssuePanel from '../components/GamePatIssuePanel.vue'
 import SklandImportView from './SklandImportView.vue'
 import arknightsIcon from '../assets/ak.webp'
 import {
@@ -30,7 +31,7 @@ interface GameDataImportTab {
 const tabs: GameDataImportTab[] = [
   { id: 'skland', label: '森空岛导入' },
   { id: 'json', label: 'MAA JSON 导入' },
-  { id: 'third-party', label: '第三方授权' },
+  { id: 'third-party', label: '签发 PAT' },
 ]
 
 const route = useRoute()
@@ -404,11 +405,13 @@ void loadCloudAccounts()
         />
       </div>
 
-      <div v-else class="gamedata-import-simple-panel">
-        <p class="gamedata-import-third-party-copy">
-          该功能将完全授权其他应用管理你所有的酸橙云数据，如只需更新部分数据，建议使用对应游戏和账号的只写token
-        </p>
-      </div>
+      <GamePatIssuePanel
+        v-else
+        :ak-accounts="akAccounts"
+        :ef-accounts="efAccounts"
+        :accounts-loading="cloudAccountsLoading"
+        :accounts-error="cloudAccountsError"
+      />
     </section>
   </div>
 </template>
@@ -472,18 +475,11 @@ void loadCloudAccounts()
   margin-top: 28px;
 }
 
-.gamedata-import-simple-panel,
 .gamedata-import-json-panel {
   display: flex;
   padding: 28px;
   border: 1px solid var(--site-line);
   background: var(--site-surface);
-}
-
-.gamedata-import-simple-panel {
-  min-height: 180px;
-  align-items: center;
-  justify-content: center;
 }
 
 .gamedata-import-json-panel {
@@ -628,14 +624,6 @@ void loadCloudAccounts()
   outline-offset: 1px;
 }
 
-.gamedata-import-third-party-copy {
-  max-width: 760px;
-  margin: 0;
-  color: var(--site-ink);
-  font-size: 15px;
-  line-height: 1.8;
-}
-
 @media (max-width: 760px) {
   .gamedata-import-page {
     padding: 24px 16px 48px;
@@ -653,7 +641,6 @@ void loadCloudAccounts()
     overflow-wrap: anywhere;
   }
 
-  .gamedata-import-simple-panel,
   .gamedata-import-json-panel {
     padding: 18px;
   }
