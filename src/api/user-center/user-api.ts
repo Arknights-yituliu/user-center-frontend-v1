@@ -235,11 +235,11 @@ export interface ConsentInfoVO {
   clientName: string
   /** 授权回调地址 */
   redirectUri: string
-  /** 本次申请的权限列表 */
+  /** 确认页初始勾选的权限列表 */
   scopes: ConsentScopeItem[]
   /** 当前已授予该应用的权限（来自用户自定义授权范围；从未自定义过则为空数组） */
   grantedScopes: ConsentScopeItem[]
-  /** 该应用登记的全部可选权限（用户可在此范围内追加） */
+  /** 系统允许用户主动授予的权限 */
   selectableScopes: ConsentScopeItem[]
 }
 
@@ -252,6 +252,7 @@ export function getConsentInfo(pendingId: string): Promise<TclResponse<ConsentIn
   return tclRequest<ConsentInfoVO>({
     method: 'GET',
     url: `/oauth2/consent/info?pending_id=${encodeURIComponent(pendingId)}`,
+    silent: true,
   })
 }
 
@@ -260,7 +261,7 @@ export function getConsentInfo(pendingId: string): Promise<TclResponse<ConsentIn
  * 同意则返回带授权码的回跳地址，拒绝则返回 error=access_denied 回跳地址
  * @param pendingId 授权确认单 ID
  * @param approve 是否同意授权
- * @param scopes 用户最终选定的权限标识集合；不传表示沿用申请范围（追加/取消均由该参数承载）
+ * @param scopes 调整后的权限标识集合。省略表示沿用初始勾选。
  */
 export function confirmConsent(
   pendingId: string,
@@ -271,5 +272,6 @@ export function confirmConsent(
     method: 'POST',
     url: '/oauth2/consent',
     data: scopes ? { pending_id: pendingId, approve, scopes } : { pending_id: pendingId, approve },
+    silent: true,
   })
 }
