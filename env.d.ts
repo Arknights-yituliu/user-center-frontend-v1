@@ -1,5 +1,3 @@
 /// <reference types="vite/client" />
 
-declare module 'virtual:vite-server-started-at' {
-  export const viteServerStartedAt: string
-}
+declare const __FRONTEND_BUILD_TIME__: string | null

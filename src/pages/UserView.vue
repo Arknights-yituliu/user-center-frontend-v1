@@ -6,7 +6,6 @@ import { getUserProfile, updateProfile, type TclProfileVO } from '../api/user-ce
 import arknightsIcon from '../assets/ak.webp'
 import endfieldIcon from '../assets/ef.webp'
 import { createMessage } from '../utils/message'
-import { viteServerStartedAt } from 'virtual:vite-server-started-at'
 
 const LoginView = defineAsyncComponent(() => import('./account/login.vue'))
 const router = useRouter()
@@ -20,15 +19,18 @@ const nicknameEditing = ref(false)
 const nicknameInput = ref<HTMLInputElement | null>(null)
 const newNickname = ref('')
 const editNicknameLoading = ref(false)
-const viteServerStartedAtLabel = new Date(viteServerStartedAt).toLocaleString('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-})
+const buildTime = __FRONTEND_BUILD_TIME__
+const buildTimeLabel = buildTime
+  ? new Date(buildTime).toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    })
+  : ''
 
 const profile = ref<TclProfileVO>({
   uid: Number(getTclUid()) || 0,
@@ -405,7 +407,7 @@ async function handleSubmitNickname(): Promise<void> {
       </div>
     </v-dialog>
 
-    <footer class="debug-footer">Vite 启动时间 · {{ viteServerStartedAtLabel }}</footer>
+    <footer v-if="buildTimeLabel" class="debug-footer">前端构建时间 · {{ buildTimeLabel }}</footer>
   </main>
 </template>
 
