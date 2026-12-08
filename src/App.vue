@@ -97,6 +97,7 @@ async function handleLogout(): Promise<void> {
 <template>
   <v-app>
     <ClassicShell v-if="classicMode" />
+    <RouterView v-else-if="route.meta.console" />
     <div v-else class="site-shell" :class="{ 'site-shell-landing': isLanding }">
       <header v-if="!isLanding" class="site-header">
         <div class="header-inner">
@@ -176,6 +177,10 @@ async function handleLogout(): Promise<void> {
           </nav>
 
           <div class="header-actions">
+            <RouterLink class="console-entry" to="/console" @click="closeMobileNavigation">
+              <v-icon icon="mdi-view-dashboard-outline" size="17" aria-hidden="true" />
+              <span>控制台</span>
+            </RouterLink>
             <template v-if="loggedIn">
               <button class="logout-button" type="button" aria-label="退出登录" @click="handleLogout">
                 <v-icon icon="mdi-logout-variant"></v-icon>
@@ -426,6 +431,24 @@ a {
   background: transparent;
   color: var(--site-surface);
   cursor: pointer;
+}
+
+.console-entry {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 9px;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: 6px;
+  color: var(--site-surface);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.console-entry:hover {
+  background: rgb(255 255 255 / 0.15);
 }
 
 .login-link:hover {

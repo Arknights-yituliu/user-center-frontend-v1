@@ -20,10 +20,12 @@ import OAuthWebGuideView from '../pages/account/oauth-web-guide.vue'
 import OAuthServerGuideView from '../pages/account/oauth-server-guide.vue'
 import OAuthConfigGuideView from '../pages/account/oauth-config-guide.vue'
 import ClassicUserView from '../classic-pages/UserView.vue'
+import { consoleRoute } from '../console/routes'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
+    consoleRoute,
     // 根路径直接进入新版用户中心；旧介绍页文件保留，暂不作为默认入口。
     {
       path: '/',
@@ -456,8 +458,9 @@ router.beforeEach((to, from) => {
 
   // 受保护页面在开发和生产环境都要求有效登录态。
   if (to.meta.requiresAuth && !getTclToken()) {
+    const login = to.meta.console ? 'CONSOLE_LOGIN' : 'LOGIN'
     return {
-      name: to.meta.classicShell ? 'CLASSIC_LOGIN' : 'LOGIN',
+      name: to.meta.classicShell ? 'CLASSIC_LOGIN' : login,
       query: { returnTo: to.fullPath },
     }
   }
@@ -467,7 +470,7 @@ router.beforeEach((to, from) => {
 /** 路由切换后同步页面标题（取自路由 meta.title） */
 router.afterEach((to) => {
   if (to.meta && typeof to.meta.title === 'string') {
-    document.title = to.meta.title
+    document.title = to.meta.console ? `${to.meta.title} · 酸橙云控制台` : to.meta.title
   }
 })
 
