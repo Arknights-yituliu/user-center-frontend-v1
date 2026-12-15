@@ -2,9 +2,11 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { getTclToken, getTclUid } from '../api/user-center/request'
-import { getUserProfile, updateProfile, type TclProfileVO } from '../api/user-center/user-api'
+import { updateProfile, type TclProfileVO } from '../api/user-center/user-api'
+import { loadAccountProfile, syncNickname } from '../composables/accountIdentity'
 import arknightsIcon from '../assets/ak.webp'
 import endfieldIcon from '../assets/ef.webp'
+import sklandIcon from '../assets/skland.webp'
 import { createMessage } from '../utils/message'
 
 const router = useRouter()
@@ -50,7 +52,7 @@ async function loadProfile(): Promise<void> {
 
   loggedIn.value = true
   try {
-    const response = await getUserProfile()
+    const response = await loadAccountProfile()
     if (response.data) {
       profile.value = { ...profile.value, ...response.data }
     }
@@ -98,6 +100,7 @@ async function handleSubmitNickname(): Promise<void> {
   try {
     await updateProfile({ nickname })
     profile.value.nickname = nickname
+    syncNickname(profile.value.uid, nickname)
     nicknameEditing.value = false
     createMessage({ text: '昵称修改成功', type: 'success' })
   } catch {
@@ -237,7 +240,7 @@ async function handleSubmitNickname(): Promise<void> {
         <div class="module-operation common-data-content">
           <RouterLink class="module-action-link" to="/gamedata-import?tab=skland">
             <span class="module-action-icon">
-              <v-icon icon="mdi-cloud-sync-outline" size="22"></v-icon>
+              <img class="module-action-icon-image" :src="sklandIcon" alt="" aria-hidden="true" />
             </span>
             <span class="module-action-copy">
               <strong class="module-action-title">森空岛导入</strong>
@@ -246,7 +249,7 @@ async function handleSubmitNickname(): Promise<void> {
           </RouterLink>
           <RouterLink class="module-action-link" to="/gamedata-import?tab=json">
             <span class="module-action-icon">
-              <v-icon icon="mdi-key-plus-outline" size="22"></v-icon>
+              <v-icon icon="mdi-code-braces" size="22"></v-icon>
             </span>
             <span class="module-action-copy">
               <strong class="module-action-title">通过json导入</strong>

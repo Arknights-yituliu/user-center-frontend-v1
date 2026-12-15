@@ -1,15 +1,39 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { getTclToken } from './api/user-center/request'
-import { logoutTclSession } from './api/user-center/user-api'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { getTclToken, getTclUid } from './api/user-center/request'
+import { accountIdentity, loadAccountProfile } from './composables/accountIdentity'
+import { useLogout } from './composables/useLogout'
 import arknightsIcon from './assets/ak.webp'
 import endfieldIcon from './assets/ef.webp'
 import ClassicShell from './components/ClassicShell.vue'
 
 const route = useRoute()
-const router = useRouter()
+const { loggingOut, handleLogout } = useLogout()
 const loggedIn = ref(!!getTclToken())
+const accountMenuOpen = ref(false)
+const avatarFailed = ref(false)
+const displayName = computed(() => accountIdentity.value?.nickname || '我的账号')
+const nicknameBox = ref<HTMLElement | null>(null)
+watch(nicknameBox, (box, _, onCleanup) => {
+  const text = box?.firstElementChild
+  if (!box || !(text instanceof HTMLElement)) return
+
+  const observer = new ResizeObserver(() => {
+    const ratio = Math.min(1, box.clientWidth / (text.offsetWidth || 1))
+    text.style.transform = `scale(${ratio}, ${Math.max(0.85, ratio)})`
+  })
+  observer.observe(box)
+  observer.observe(text)
+  onCleanup(() => observer.disconnect())
+})
+watch(
+  () => accountIdentity.value?.avatar,
+  () => {
+    avatarFailed.value = false
+  },
+)
+let activeUid = getTclUid()
 const mobileNavigationOpen = ref(false)
 
 interface NavigationLink {
@@ -61,9 +85,27 @@ const isLanding = computed(() => route.name === 'LANDING')
 watch(
   () => route.fullPath,
   () => {
+    accountMenuOpen.value = false
     loggedIn.value = !!getTclToken()
+    if (!loggedIn.value || activeUid !== getTclUid()) accountIdentity.value = null
+    activeUid = getTclUid()
+    // 首页与个人中心自行加载资料，并同步到顶栏。
+    if (
+      route.name &&
+      !classicMode.value &&
+      !isLanding.value &&
+      loggedIn.value &&
+      !accountIdentity.value &&
+      route.name !== 'ACCOUNT' &&
+      route.name !== 'USER_PROFILE'
+    ) {
+      void loadAccountProfile().catch(() => {
+        /* 资料不可用时仍可打开账号菜单。 */
+      })
+    }
     mobileNavigationOpen.value = false
   },
+  { immediate: true },
 )
 
 function isNavigationActive(path: string): boolean {
@@ -81,16 +123,12 @@ function isNavigationItemActive(item: NavigationItem): boolean {
 }
 
 function toggleMobileNavigation(): void {
+  accountMenuOpen.value = false
   mobileNavigationOpen.value = !mobileNavigationOpen.value
 }
 
 function closeMobileNavigation(): void {
   mobileNavigationOpen.value = false
-}
-
-async function handleLogout(): Promise<void> {
-  await logoutTclSession()
-  router.push({ name: 'LOGIN' })
 }
 </script>
 
@@ -179,24 +217,54 @@ async function handleLogout(): Promise<void> {
           </nav>
 
           <div class="header-actions">
-            <RouterLink
-              to="/account"
-              class="account-link"
-              aria-label="个人中心"
-              @click="closeMobileNavigation"
-            >
-              <v-icon icon="mdi-account-circle-outline" size="19"></v-icon>
-              <span>个人中心</span>
-            </RouterLink>
-            <button
+            <v-menu
               v-if="loggedIn"
-              class="logout-button"
-              type="button"
-              aria-label="退出登录"
-              @click="handleLogout"
+              v-model="accountMenuOpen"
+              location="bottom end"
+              :offset="6"
+              :min-width="144"
             >
-              <v-icon icon="mdi-logout-variant"></v-icon>
-            </button>
+              <template #activator="{ props }">
+                <button
+                  v-bind="props"
+                  class="account-link"
+                  type="button"
+                  :title="displayName"
+                  :disabled="loggingOut"
+                  @click="closeMobileNavigation"
+                >
+                  <span ref="nicknameBox" class="header-nickname">
+                    <span>{{ displayName }}</span>
+                  </span>
+                  <span class="header-avatar" aria-hidden="true">
+                    <img
+                      v-if="accountIdentity?.avatar && !avatarFailed"
+                      :src="accountIdentity.avatar"
+                      alt=""
+                      @error="avatarFailed = true"
+                    />
+                    <template v-else-if="accountIdentity?.nickname">{{
+                      Array.from(displayName)[0]
+                    }}</template>
+                    <v-icon v-else icon="mdi-account-outline" size="18" />
+                  </span>
+                </button>
+              </template>
+              <div class="site-nav-dropdown account-menu" role="menu" aria-label="账号菜单">
+                <RouterLink class="site-nav-dropdown-link" to="/account" role="menuitem"
+                  ><v-icon icon="mdi-account-outline" size="18" />个人中心</RouterLink
+                >
+                <button
+                  class="site-nav-dropdown-link"
+                  type="button"
+                  role="menuitem"
+                  :disabled="loggingOut"
+                  @click="handleLogout"
+                >
+                  <v-icon icon="mdi-logout-variant" size="18" />退出
+                </button>
+              </div>
+            </v-menu>
             <RouterLink v-else to="/login" class="login-link" @click="closeMobileNavigation"
               >登录</RouterLink
             >
@@ -442,8 +510,7 @@ a {
 }
 
 .login-link,
-.account-link,
-.logout-button {
+.account-link {
   border: 0;
   background: transparent;
   color: var(--site-surface);
@@ -460,10 +527,56 @@ a {
   gap: 6px;
   font-size: 13px;
   font-weight: 700;
+  padding: 4px;
+  min-height: 44px;
+  min-width: 0;
 }
 
-.account-link:hover {
+.account-link:hover,
+.account-link[aria-expanded='true'] {
+  background: rgb(255 253 246 / 0.12);
+  border-radius: 6px;
+}
+.header-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--site-accent-soft);
   color: var(--site-ink);
+}
+.header-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.header-nickname {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.header-nickname > span {
+  flex: none;
+  transform-origin: right center;
+}
+.site-nav-dropdown.account-menu {
+  min-width: 144px;
+  border-radius: 6px;
+}
+.account-menu button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.account-menu .site-nav-dropdown-link {
+  border-radius: 4px;
+}
+.account-menu .site-nav-dropdown-link:focus-visible {
+  outline: 2px solid var(--site-accent);
 }
 
 .header-actions {
@@ -495,20 +608,11 @@ a {
   display: none;
 }
 
-.logout-button {
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.logout-button {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-}
-
 .login-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 8px;
   font-size: 13px;
   font-weight: 700;
 }
@@ -588,8 +692,14 @@ a {
 
 @media (max-width: 860px) {
   .header-primary {
+    flex: none;
     align-items: center;
     overflow: hidden;
+  }
+
+  .header-actions {
+    flex-shrink: 1;
+    min-width: 0;
   }
 
   .header-primary .site-nav-link {
@@ -653,16 +763,21 @@ a {
 }
 
 @media (max-width: 520px) {
+  .header-inner:has(.account-link) {
+    padding-inline: 8px;
+  }
+
+  .header-inner:has(.account-link) .brand {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+
   .brand-copy small {
     display: none;
   }
 
-  .account-link span {
-    display: none;
-  }
-
   .header-actions {
-    gap: 3px;
+    margin-left: 6px;
   }
 }
 </style>
