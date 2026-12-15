@@ -2,6 +2,9 @@ import type { EndfieldCardDetail } from '../skland-endfield-api'
 import { getTclToken, tclRequest } from './request'
 
 export interface EfAccount {
+  nickName?: string | null
+  serverName?: string | null
+  note?: string | null
   roleId: string
   serverId: string
   source: string
@@ -22,7 +25,8 @@ export async function listEfAccounts(): Promise<EfAccount[]> {
     url: '/user/ef-accounts',
     token: getTclToken(),
   })
-  return response.data ?? []
+  if (!Array.isArray(response.data)) throw new Error('游戏档案读取失败')
+  return response.data
 }
 
 export async function getEfPlayerData(
