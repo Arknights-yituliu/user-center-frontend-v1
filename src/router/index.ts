@@ -14,7 +14,6 @@ import OAuthLoginView from '../pages/account/oauth-login.vue'
 import RegisterView from '../pages/account/register.vue'
 import ConsentView from '../pages/account/consent.vue'
 import RetrieveView from '../pages/account/retrieve.vue'
-import BindEmailView from '../pages/account/bind-email.vue'
 import OAuthClientsView from '../pages/account/oauth-clients.vue'
 import OAuthGrantsView from '../pages/account/oauth-grants.vue'
 import OAuthWebGuideView from '../pages/account/oauth-web-guide.vue'
@@ -266,10 +265,10 @@ const router = createRouter({
       },
     },
     {
-      // 绑定/换绑邮箱：requiresAuth=true 需登录
+      // 旧链接先经过经典版路由映射，再由全局守卫打开个人中心弹窗。
       path: '/user/email',
       name: 'BIND_EMAIL',
-      component: BindEmailView,
+      component: AccountView,
       meta: {
         title: '绑定/换绑邮箱',
         requiresAuth: true,
@@ -434,6 +433,10 @@ router.beforeEach((to, from) => {
         hash: to.hash,
       }
     }
+  }
+
+  if (to.name === 'BIND_EMAIL') {
+    return { name: 'ACCOUNT', query: { ...to.query, dialog: 'email' }, hash: to.hash }
   }
 
   // 受保护页面在开发和生产环境都要求有效登录态。

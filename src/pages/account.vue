@@ -1,62 +1,84 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
-import { getTclToken, getTclUid } from '../api/user-center/request'
-import {
-  getUserProfile,
-  logoutTclSession,
-  updateProfile,
-  type TclProfileVO,
-} from '../api/user-center/user-api'
+import { nextTick, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import AccountEmailDialog from '../components/AccountEmailDialog.vue'
+import { getTclToken } from '../api/user-center/request'
+import { updateProfile, type TclProfileVO } from '../api/user-center/user-api'
+import { loadAccountProfile, syncNickname } from '../composables/accountIdentity'
 import { createMessage } from '../utils/message'
+import { copyText } from '../utils/copy-text'
+import { accountTime } from '../utils/account-display'
+import { useLogout } from '../composables/useLogout'
 
 const router = useRouter()
+const route = useRoute()
+const emailOpen = ref(false)
+watch(
+  () => route.query.dialog,
+  (dialog) => {
+    if (dialog === 'email') emailOpen.value = true
+  },
+  { immediate: true },
+)
+watch(emailOpen, (open) => {
+  if (!open && route.query.dialog === 'email') {
+    void router.replace({ query: { ...route.query, dialog: undefined }, hash: route.hash })
+  }
+})
 const pageLoading = ref(true)
 const nicknameEditing = ref(false)
 const nicknameInput = ref<HTMLInputElement | null>(null)
 const newNickname = ref('')
 const editNicknameLoading = ref(false)
 
-const profile = ref<TclProfileVO>({
-  uid: Number(getTclUid()) || 0,
-  nickname: '--',
-  email: null,
-  avatar: null,
-  status: 1,
-  registerTime: '',
-  lastLoginTime: '',
-})
+const profile = ref<TclProfileVO | null>(null)
+const { loggingOut, handleLogout } = useLogout()
+function developing() {
+  createMessage({ text: '功能开发中', type: 'info', duration: 2000 })
+}
+const avatarFailed = ref(false)
+const editButton = ref<HTMLButtonElement | null>(null)
 
-const statusText: Record<number, string> = {
-  0: '已禁用',
-  1: '正常',
+async function copyUid() {
+  if (!profile.value) return
+  try {
+    await copyText(String(profile.value.uid))
+    createMessage({ text: 'UID 已复制', type: 'success' })
+  } catch {
+    createMessage({ text: '复制失败，请手动选择 UID 复制', type: 'warning' })
+  }
 }
 
 async function loadProfile(): Promise<void> {
   if (!getTclToken()) {
-    router.replace({ name: 'LOGIN', query: { returnTo: '/account' } })
+    router.replace({ name: 'LOGIN', query: { returnTo: route.fullPath } })
     return
   }
 
+  pageLoading.value = true
   try {
-    const response = await getUserProfile()
-    if (response.data) {
-      profile.value = { ...profile.value, ...response.data }
+    const response = await loadAccountProfile()
+    const data = response.data
+    if (data?.uid && typeof data.nickname === 'string') {
+      profile.value = { ...data, email: data.email ?? null }
     }
   } catch (error) {
-    const err = error as { code?: number } | null
-    if (err && (err.code === 80001 || err.code === 80002)) {
-      router.push({ name: 'LOGIN', query: { returnTo: '/account' } })
+    const err = error as { code?: number; response?: { status?: number } } | null
+    if (err?.code === 80001 || err?.code === 80002 || err?.response?.status === 401) {
+      await router.replace({ name: 'LOGIN', query: { returnTo: route.fullPath } })
     }
   } finally {
     pageLoading.value = false
   }
 }
 
-async function openEditNickname(): Promise<void> {
-  newNickname.value = profile.value.nickname || ''
+function openEditNickname(): void {
+  if (!profile.value) return
+  newNickname.value = profile.value.nickname
   nicknameEditing.value = true
-  await nextTick()
+}
+
+function focusNickname(): void {
   nicknameInput.value?.focus()
   nicknameInput.value?.select()
 }
@@ -65,10 +87,13 @@ function cancelEditNickname(): void {
   if (editNicknameLoading.value) return
   nicknameEditing.value = false
   newNickname.value = ''
+  void nextTick(() => editButton.value?.focus())
 }
 
 async function handleSubmitNickname(): Promise<void> {
+  if (!profile.value || editNicknameLoading.value) return
   const nickname = newNickname.value.trim()
+  if (nickname === profile.value.nickname) return cancelEditNickname()
   if (!nickname) {
     createMessage({ text: '昵称不能为空', type: 'warning' })
     return
@@ -82,18 +107,15 @@ async function handleSubmitNickname(): Promise<void> {
   try {
     await updateProfile({ nickname })
     profile.value.nickname = nickname
+    syncNickname(profile.value.uid, nickname)
     nicknameEditing.value = false
+    void nextTick(() => editButton.value?.focus())
     createMessage({ text: '昵称修改成功', type: 'success' })
   } catch {
     // tclRequest 已统一显示请求错误。
   } finally {
     editNicknameLoading.value = false
   }
-}
-
-async function handleLogout(): Promise<void> {
-  await logoutTclSession()
-  router.push({ name: 'LOGIN' })
 }
 
 onMounted(() => {
@@ -103,537 +125,487 @@ onMounted(() => {
 
 <template>
   <main class="account-page">
-    <div v-if="pageLoading" class="account-loading">
+    <header>
+      <h1>个人中心</h1>
+    </header>
+    <div v-if="pageLoading" class="account-feedback" role="status">
       <v-progress-circular indeterminate color="primary"></v-progress-circular>
+      正在加载账号资料…
     </div>
-
+    <div v-else-if="!profile" class="account-feedback">
+      <p role="alert">暂时无法加载账号资料</p>
+      <button type="button" :disabled="loggingOut" @click="loadProfile">
+        <v-icon icon="mdi-refresh" size="18" />重新加载
+      </button>
+    </div>
     <template v-else>
-      <header class="account-hero">
-        <div class="account-hero-copy">
-          <p class="account-eyebrow">ACCOUNT</p>
-          <h1>个人中心<br /><em>管理你的账号资料</em></h1>
-          <p class="account-intro">查看酸橙云账号的基本资料、绑定邮箱与账号状态。</p>
-        </div>
-      </header>
-
-      <section class="account-section">
-        <div class="account-section-intro">
-          <p class="account-section-kicker">PROFILE</p>
-          <h2>账号资料</h2>
-          <p>这些信息用于识别当前酸橙云账号。</p>
-        </div>
-
-        <div class="account-profile-content">
-          <section class="account-summary account-profile-summary" aria-label="账号概览">
-            <div class="account-summary-top">
-              <div class="account-avatar">
-                <v-img v-if="profile.avatar" :src="profile.avatar" alt="头像" />
-                <span v-else>{{ profile.nickname.charAt(0) || '?' }}</span>
-              </div>
-
-              <div class="account-summary-copy">
-                <div v-if="nicknameEditing" class="account-nickname-editing">
-                  <input
-                    ref="nicknameInput"
-                    v-model="newNickname"
-                    class="account-nickname-input"
-                    type="text"
-                    aria-label="昵称"
-                    maxlength="20"
-                    :disabled="editNicknameLoading"
-                    @keyup.enter="handleSubmitNickname"
-                    @keyup.esc="cancelEditNickname"
-                  />
-                  <button
-                    class="account-edit-button account-edit-confirm"
-                    type="button"
-                    aria-label="保存昵称"
-                    title="保存昵称"
-                    :disabled="editNicknameLoading"
-                    @click="handleSubmitNickname"
-                  >
-                    <v-icon icon="mdi-check" size="15"></v-icon>
-                  </button>
-                  <button
-                    class="account-edit-button account-edit-cancel"
-                    type="button"
-                    aria-label="取消编辑昵称"
-                    title="取消编辑昵称"
-                    :disabled="editNicknameLoading"
-                    @click="cancelEditNickname"
-                  >
-                    <v-icon icon="mdi-close" size="15"></v-icon>
-                  </button>
-                </div>
-                <div v-else class="account-nickname-row">
-                  <strong>{{ profile.nickname }}</strong>
-                  <button
-                    class="account-edit-button"
-                    type="button"
-                    aria-label="修改昵称"
-                    title="修改昵称"
-                    @click="openEditNickname"
-                  >
-                    <v-icon icon="mdi-pencil-outline" size="15"></v-icon>
-                  </button>
-                </div>
-                <span>UID · {{ profile.uid || '--' }}</span>
-              </div>
-            </div>
-
-            <div class="account-summary-status">
-              <span>当前状态</span>
-              <span
-                class="account-status"
-                :class="{ 'account-status-disabled': profile.status === 0 }"
-              >
-                {{ statusText[profile.status] || '未知' }}
-              </span>
-            </div>
-          </section>
-
-          <div class="account-panel">
-            <div class="account-row">
-              <div class="account-row-label">
-                <span class="account-row-icon"
-                  ><v-icon icon="mdi-email-outline" size="18"></v-icon
-                ></span>
-                <span>绑定邮箱</span>
-              </div>
-              <span class="account-row-value">{{ profile.email || '尚未绑定邮箱' }}</span>
-              <RouterLink class="account-row-action" to="/user/email">
-                {{ profile.email ? '绑定/换绑' : '立即绑定' }}
-                <v-icon icon="mdi-arrow-top-right" size="14"></v-icon>
-              </RouterLink>
-            </div>
+      <section class="account-summary" aria-label="账号概览">
+        <button
+          type="button"
+          class="account-avatar"
+          title="修改头像"
+          aria-label="修改头像"
+          @click="developing"
+        >
+          <span class="avatar-image">
+            <v-img
+              v-if="profile.avatar && !avatarFailed"
+              :src="profile.avatar"
+              alt="头像"
+              cover
+              @error="avatarFailed = true"
+            />
+            <span v-else>{{ Array.from(profile.nickname)[0] || '?' }}</span> </span
+          ><v-icon class="avatar-camera" icon="mdi-camera-outline" size="16" />
+        </button>
+        <div class="account-summary-copy">
+          <div class="account-nickname-row">
+            <strong>{{ profile.nickname }}</strong>
+            <button
+              ref="editButton"
+              class="account-edit-button"
+              type="button"
+              aria-label="修改昵称"
+              title="修改昵称"
+              @click="openEditNickname"
+            >
+              <v-icon icon="mdi-pencil-outline" size="15"></v-icon>
+            </button>
           </div>
-        </div>
-      </section>
-
-      <section class="account-section account-actions-section">
-        <div class="account-section-intro">
-          <p class="account-section-kicker">ACCOUNT</p>
-          <h2>账号操作</h2>
-          <p>退出后需要重新登录才能继续使用账号功能。</p>
-        </div>
-
-        <div class="account-panel account-danger-panel">
-          <div class="account-danger-row">
-            <strong>退出当前账号</strong>
-            <button class="account-logout-button" type="button" @click="handleLogout">
-              <v-icon icon="mdi-logout-variant" size="17"></v-icon>
-              <span>退出登录</span>
+          <div class="account-uid">
+            <span>UID · {{ profile.uid }}</span>
+            <button
+              type="button"
+              class="account-edit-button"
+              title="复制 UID"
+              aria-label="复制 UID"
+              @click="copyUid"
+            >
+              <v-icon icon="mdi-content-copy" size="16" />
             </button>
           </div>
         </div>
+        <dl class="account-dates">
+          <div>
+            <dt>注册时间</dt>
+            <dd>{{ accountTime(profile.registerTime) }}</dd>
+          </div>
+          <div>
+            <dt>最近登录</dt>
+            <dd>{{ accountTime(profile.lastLoginTime) }}</dd>
+          </div>
+        </dl>
       </section>
+      <section class="account-settings">
+        <h2>账号与安全</h2>
+        <div class="account-row email-row">
+          <div class="account-row-label">
+            <span class="account-row-icon"
+              ><v-icon icon="mdi-email-outline" size="18"></v-icon
+            ></span>
+            <span>邮箱</span>
+          </div>
+          <span class="account-row-value">{{ profile.email || '未绑定' }}</span>
+          <button type="button" class="account-row-action" @click="emailOpen = true">
+            {{ profile.email ? '换绑邮箱' : '绑定邮箱' }}
+            <v-icon icon="mdi-chevron-right" size="18" />
+          </button>
+        </div>
+        <AccountEmailDialog
+          v-model="emailOpen"
+          :email="profile.email"
+          @saved="profile.email = $event"
+        />
+        <button class="account-row" type="button" @click="developing">
+          <span class="account-row-label"
+            ><v-icon icon="mdi-lock-outline" size="18" />登录密码</span
+          >
+          <span class="account-row-action"
+            >修改密码<v-icon icon="mdi-chevron-right" size="18"
+          /></span>
+        </button>
+        <button class="account-row" type="button" @click="developing">
+          <span class="account-row-label"><v-icon icon="mdi-devices" size="18" />登录设备</span>
+          <span class="account-row-action"><v-icon icon="mdi-chevron-right" size="18" /></span>
+        </button>
+      </section>
+      <section class="account-settings">
+        <h2>授权管理</h2>
+        <RouterLink class="account-row" to="/user/oauth-grants"
+          ><span class="account-row-label"
+            ><v-icon icon="mdi-shield-check-outline" size="18" />已授权应用</span
+          ><span class="account-row-action"><v-icon icon="mdi-chevron-right" size="18" /></span
+        ></RouterLink>
+        <RouterLink class="account-row" to="/projects"
+          ><span class="account-row-label"
+            ><v-icon icon="mdi-key-outline" size="18" />个人访问令牌</span
+          ><span class="account-row-action"><v-icon icon="mdi-chevron-right" size="18" /></span
+        ></RouterLink>
+      </section>
+      <v-dialog
+        v-model="nicknameEditing"
+        max-width="432"
+        :persistent="editNicknameLoading"
+        aria-labelledby="nickname-title"
+        @after-enter="focusNickname"
+      >
+        <form class="account-dialog" @submit.prevent="handleSubmitNickname">
+          <h2 id="nickname-title">修改昵称</h2>
+          <div>
+            <input
+              ref="nicknameInput"
+              v-model="newNickname"
+              class="account-nickname-input"
+              aria-label="昵称"
+              maxlength="20"
+              :disabled="editNicknameLoading"
+            />
+            <small>{{ newNickname.length }}/20</small>
+          </div>
+          <footer>
+            <button type="button" :disabled="editNicknameLoading" @click="cancelEditNickname">
+              取消</button
+            ><button
+              class="confirm"
+              type="submit"
+              :disabled="
+                editNicknameLoading ||
+                !newNickname.trim() ||
+                newNickname.trim() === profile.nickname
+              "
+            >
+              {{ editNicknameLoading ? '保存中…' : '保存' }}
+            </button>
+          </footer>
+        </form></v-dialog
+      >
     </template>
+    <footer v-if="!pageLoading" class="account-actions">
+      <button v-if="profile" class="account-delete" type="button" @click="developing">
+        <v-icon icon="mdi-account-remove-outline" size="17" />注销账号
+      </button>
+      <button
+        class="account-logout-button"
+        type="button"
+        :disabled="loggingOut"
+        @click="handleLogout"
+      >
+        <v-icon icon="mdi-logout-variant" size="17" />
+        {{ loggingOut ? '正在退出…' : '退出登录' }}
+      </button>
+    </footer>
   </main>
 </template>
 
 <style scoped>
 .account-page {
-  width: min(1100px, calc(100% - 64px));
+  width: min(840px, calc(100% - 64px));
   margin: 0 auto;
-  padding: 38px 0 64px;
-}
-
-.account-loading {
-  display: grid;
-  min-height: 60vh;
-  place-items: center;
-}
-
-.account-hero {
-  min-height: 0;
-  padding: 30px 0 54px;
-  border-bottom: 1px solid var(--site-ink);
-}
-
-.account-hero-copy {
-  max-width: 700px;
-}
-
-.account-eyebrow,
-.account-section-kicker {
-  margin: 0;
-  color: var(--site-accent);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.16em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
-
-.account-hero h1 {
-  margin: 18px 0 0;
+  padding: 32px 0 48px;
   color: var(--site-ink);
-  font-size: clamp(46px, 5vw, 66px);
-  font-weight: 650;
-  letter-spacing: -0.06em;
-  line-height: 0.98;
 }
-
-.account-hero h1 em {
-  color: var(--site-accent);
-  font-style: normal;
+h1 {
+  margin: 0 0 20px;
+  font-size: 36px;
+  line-height: 1.25;
 }
-
-.account-intro {
-  max-width: 430px;
-  margin: 24px 0 0;
-  color: var(--site-muted);
-  font-size: 15px;
-  line-height: 1.8;
+h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
 }
-
+.account-feedback {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 16px;
+  min-height: 200px;
+  border-block: 1px solid var(--site-line);
+}
 .account-summary {
   display: grid;
-  gap: 18px;
-  padding: 20px;
+  grid-template-columns: 80px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 22px 24px;
   border: 1px solid var(--site-ink);
   background: var(--site-surface);
-  box-shadow: 10px 10px 0 var(--site-cyan);
+  box-shadow: 6px 6px 0 var(--site-cyan);
 }
-
-.account-profile-content {
+button.account-avatar {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  padding: 0;
+  border-radius: 50%;
+}
+.avatar-image {
   display: grid;
-  gap: 18px;
-  min-width: 0;
-}
-
-.account-profile-summary {
-  max-width: 360px;
-}
-
-.account-summary-top {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-}
-
-.account-avatar {
-  display: grid;
-  width: 64px;
-  height: 64px;
   place-items: center;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   border-radius: 50%;
   background: var(--site-accent-soft);
-  color: var(--site-accent);
-  font-size: 27px;
+  font-size: 28px;
   font-weight: 750;
 }
-
+.avatar-camera {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  background: var(--site-accent);
+  color: white;
+  border: 2px solid var(--site-surface);
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+}
 .account-avatar .v-img {
   width: 100%;
   height: 100%;
 }
-
 .account-summary-copy {
-  display: grid;
-  gap: 5px;
   min-width: 0;
 }
-
-.account-nickname-row,
-.account-nickname-editing {
+.account-uid {
+  gap: 6px;
   display: flex;
-  min-width: 0;
+  align-items: center;
+  overflow-wrap: anywhere;
+  color: var(--site-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.account-uid span {
+  user-select: text;
+}
+.account-dates {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  border-left: 1px solid var(--site-line);
+  padding-left: 24px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.account-dates div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+.account-dates dt {
+  color: var(--site-muted);
+}
+.account-dates dd {
+  margin: 0;
+}
+.account-nickname-row {
+  display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 40px;
 }
-
-.account-nickname-editing {
-  gap: 4px;
+.account-nickname-row strong {
+  font-size: 24px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
-
-.account-summary-copy strong {
-  overflow: hidden;
-  color: var(--site-ink);
-  font-size: 17px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-summary-copy > span {
-  color: var(--site-muted);
-  font-size: 11px;
-}
-
-.account-nickname-input {
-  min-width: 0;
-  flex: 1;
-  height: 30px;
-  padding: 4px 8px;
-  border: 1px solid var(--site-ink);
-  background: var(--site-surface);
-  color: var(--site-ink);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.2;
-}
-
-.account-nickname-input:focus {
-  outline: 2px solid var(--site-accent);
-  outline-offset: 1px;
-}
-
-.account-edit-button {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
-  place-items: center;
-  padding: 0;
+button:where(:not(.account-dialog *)) {
+  appearance: none;
   border: 0;
-  border-radius: 7px;
-  background: var(--site-accent-soft);
+  background: transparent;
+  font: inherit;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
   color: var(--site-accent);
+  font-size: 14px;
   cursor: pointer;
 }
-
-.account-edit-button:hover {
-  background: var(--site-accent);
-  color: var(--site-surface);
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button:where(:not(.account-dialog *)):hover:not(:disabled),
+a.account-row:hover,
+.email-row:hover {
+  background: var(--site-accent-soft);
+}
+:is(button, a, input):focus-visible {
+  outline: 2px solid var(--site-accent);
+  outline-offset: 2px;
+}
+.account-edit-button {
+  flex: 0 0 40px;
+  padding: 0;
+  border-radius: 6px;
 }
 
-.account-edit-button:disabled {
-  cursor: wait;
-  opacity: 0.5;
+.account-feedback button {
+  background: var(--site-accent-soft);
 }
-
-.account-summary-status {
+.account-settings {
+  margin-top: 32px;
+}
+.account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  justify-content: initial;
+  align-items: center;
+  gap: 24px;
+  padding: 10px 8px;
+  min-height: 60px;
+  border-bottom: 1px solid var(--site-line);
+  color: inherit;
+  text-decoration: none;
+}
+h2 + .account-row {
+  border-top: 1px solid var(--site-line);
+}
+.email-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.email-row button {
+  padding: 0;
+  min-height: 40px;
+}
+.account-dialog small {
+  display: block;
+  text-align: right;
+  color: var(--site-muted);
+  margin-top: 6px;
+}
+.account-row-label,
+.account-row-icon,
+.account-row-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-row-label {
+  font-size: 15px;
+  font-weight: 600;
+}
+.account-row-label .v-icon,
+.account-row-action {
+  color: var(--site-accent);
+  text-decoration: none;
+}
+.account-row-action {
+  font-size: 14px;
+  font-weight: 600;
+  gap: 2px;
+}
+.account-row-value {
+  user-select: text;
+  text-align: right;
+  font-size: 14px;
+  color: var(--site-muted);
+  overflow-wrap: anywhere;
+}
+.account-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 14px;
-  border-top: 1px solid var(--site-line);
-  color: var(--site-muted);
-  font-size: 12px;
+  margin-top: 20px;
 }
-
-.account-status {
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: var(--site-accent-soft);
-  color: var(--site-accent);
-  font-size: 11px;
-  font-weight: 750;
-}
-
-.account-status-disabled {
-  background: rgb(217 83 79 / 0.12);
-  color: #c33d39;
-}
-
-.account-section {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 60px;
-  align-items: start;
-  padding: 54px 0;
-  border-bottom: 1px solid var(--site-line);
-}
-
-.account-section-intro {
-  padding: 0 20px;
-}
-
-.account-section-intro h2 {
-  margin: 12px 0 0;
-  color: var(--site-ink);
-  font-size: 32px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-}
-
-.account-section-intro p:last-child {
-  max-width: 240px;
-  margin: 14px 0 0;
-  color: var(--site-muted);
-  font-size: 14px;
-  line-height: 1.65;
-}
-
-.account-panel {
-  min-width: 0;
-  border: 1px solid var(--site-ink);
-  background: var(--site-surface);
-}
-
-.account-row {
-  display: grid;
-  grid-template-columns: minmax(150px, 0.8fr) minmax(0, 1fr) auto;
-  gap: 18px;
-  min-height: 68px;
-  align-items: center;
-  padding: 12px 18px;
-}
-
-.account-row + .account-row {
-  border-top: 1px solid var(--site-line);
-}
-
-.account-row-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--site-muted);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.account-row-icon {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--site-accent-soft);
-  color: var(--site-accent);
-}
-
-.account-row-value {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--site-ink);
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-row-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--site-accent);
-  font-size: 12px;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.account-actions-section {
-  border-bottom: 0;
-}
-
-.account-danger-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 18px;
-}
-
-.account-danger-row strong {
-  color: var(--site-ink);
-  font-size: 14px;
-}
-
 .account-logout-button {
-  display: inline-flex;
-  min-height: 36px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 13px;
-  border: 1px solid rgb(195 61 57 / 0.35);
-  border-radius: 4px;
-  background: rgb(217 83 79 / 0.08);
-  color: #c33d39;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 750;
+  margin-left: auto;
 }
-
-.account-logout-button:hover {
-  background: rgb(217 83 79 / 0.15);
+button.account-delete {
+  color: #b93838;
 }
-
-@media (max-width: 900px) {
-  .account-page {
-    width: min(100% - 48px, 700px);
-  }
-
-  .account-section {
-    grid-template-columns: 1fr;
-    gap: 32px;
-  }
-
+button.account-delete:hover:not(:disabled) {
+  background: rgb(217 83 79 / 8%);
+}
+@media (max-width: 740px) {
   .account-summary {
-    max-width: 360px;
+    grid-template-columns: 80px minmax(0, 1fr);
   }
-
-  .account-section-intro {
-    padding: 0;
+  .account-dates {
+    grid-column: 1/-1;
+    grid-template-columns: 1fr 1fr;
+    border-left: 0;
+    border-top: 1px solid var(--site-line);
+    padding: 14px 0 0;
+    gap: 16px;
   }
-
-  .account-section-intro p:last-child {
-    max-width: 420px;
+  .account-dates div {
+    gap: 6px;
   }
 }
-
 @media (max-width: 600px) {
   .account-page {
-    width: calc(100% - 32px);
-    padding-top: 20px;
-    padding-bottom: 40px;
+    width: calc(100% - 40px);
+    padding: 24px 0 40px;
   }
-
-  .account-hero {
-    gap: 24px;
-    padding: 16px 0 32px;
+  h1 {
+    font-size: 28px;
+    margin-bottom: 18px;
   }
-
-  .account-hero h1 {
-    font-size: 50px;
+  .account-summary {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+    box-shadow: 4px 4px 0 var(--site-cyan);
   }
-
-  .account-intro {
-    margin-top: 16px;
-    font-size: 14px;
-    line-height: 1.65;
+  button.account-avatar {
+    width: 64px;
+    height: 64px;
+    font-size: 26px;
   }
-
-  .account-section {
-    gap: 22px;
-    padding: 34px 0;
+  .account-nickname-row strong {
+    font-size: 21px;
   }
-
-  .account-section-intro h2 {
-    font-size: 30px;
+  .account-dates {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding-top: 12px;
+    font-size: 13px;
   }
-
+  .account-dates div {
+    justify-content: space-between;
+  }
+  .account-settings {
+    margin-top: 24px;
+  }
   .account-row {
-    grid-template-columns: 1fr auto;
-    gap: 8px 12px;
-    min-height: 64px;
-    padding: 12px 14px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 14px 0;
   }
-
-  .account-row-label {
-    grid-column: 1 / -1;
-  }
-
   .account-row-value {
     grid-column: 1;
+    text-align: left;
   }
-
-  .account-row-action {
+  .email-row .account-row-action {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 1/3;
   }
-
-  .account-danger-row {
-    align-items: flex-start;
-    flex-direction: column;
+  .account-actions button {
+    padding: 0 4px;
+    min-height: 44px;
   }
-
-  .account-logout-button {
-    width: 100%;
-    justify-content: center;
+}
+@media (max-width: 360px) {
+  .account-summary {
+    column-gap: 10px;
+    row-gap: 8px;
+  }
+  .account-summary-copy {
+    display: contents;
+  }
+  .account-nickname-row strong {
+    font-size: 18px;
+  }
+  .account-uid {
+    grid-column: 1 / -1;
   }
 }
 </style>
+<style scoped src="../assets/css/account-dialog.css"></style>
