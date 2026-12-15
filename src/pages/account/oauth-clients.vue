@@ -510,7 +510,7 @@ function openIntegrationGuide(client: OAuthClientVO): void {
     <div class="page-header">
       <div>
         <h1 class="page-title">客户端管理</h1>
-        <p class="page-sub">维护接入一图流账号的 OAuth2 客户端</p>
+        <p class="page-sub">维护接入酸橙云账号的 OAuth2 客户端</p>
       </div>
       <div class="page-actions">
         <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreateDialog">

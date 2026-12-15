@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { getTclToken, getTclUid } from '../api/user-center/request'
 import { getUserProfile, updateProfile, type TclProfileVO } from '../api/user-center/user-api'
@@ -7,14 +7,13 @@ import arknightsIcon from '../assets/ak.webp'
 import endfieldIcon from '../assets/ef.webp'
 import { createMessage } from '../utils/message'
 
-const LoginView = defineAsyncComponent(() => import('./account/login.vue'))
 const router = useRouter()
 const pageLoading = ref(true)
 const loggedIn = ref(!!getTclToken())
 // 待接入用户同步数据汇总接口；不使用已入驻工具数量冒充。
 const syncedToolCount = ref<number | null>(null)
 const hasReadUserGuide = ref(false)
-const loginDialog = ref(false)
+
 const nicknameEditing = ref(false)
 const nicknameInput = ref<HTMLInputElement | null>(null)
 const newNickname = ref('')
@@ -69,12 +68,6 @@ async function loadProfile(): Promise<void> {
 onMounted(() => {
   void loadProfile()
 })
-
-async function handleLoginSuccess(): Promise<void> {
-  loginDialog.value = false
-  loggedIn.value = true
-  await loadProfile()
-}
 
 async function openEditNickname(): Promise<void> {
   newNickname.value = profile.value.nickname || ''
@@ -182,36 +175,17 @@ async function handleSubmitNickname(): Promise<void> {
             <span>UID · {{ profile.uid || '--' }}</span>
           </div>
 
-          <div class="identity-security">
-            <div class="identity-security-row">
-              <span class="security-icon">
-                <v-icon icon="mdi-email-outline" size="17"></v-icon>
-              </span>
-              <div>
-                <strong>绑定邮箱</strong>
-                <small>{{ profile.email || '尚未绑定邮箱' }}</small>
-              </div>
-              <RouterLink to="/user/email">
-                修改
-                <v-icon icon="mdi-arrow-top-right" size="14"></v-icon>
-              </RouterLink>
-            </div>
-            <div class="identity-security-row">
-              <span class="security-icon">
-                <v-icon icon="mdi-lock-outline" size="17"></v-icon>
-              </span>
-              <div>
-                <strong>登录密码</strong>
-                <small>定期更新，保护账号安全</small>
-              </div>
-              <RouterLink to="/user/retrieve">
-                修改/重置
-                <v-icon icon="mdi-arrow-top-right" size="14"></v-icon>
-              </RouterLink>
-            </div>
-          </div>
+          <RouterLink class="identity-account-link" to="/account">
+            <span>进入个人中心</span>
+            <v-icon icon="mdi-arrow-top-right" size="15"></v-icon>
+          </RouterLink>
         </div>
-        <button v-else class="login-card-trigger" type="button" @click="loginDialog = true">
+        <button
+          v-else
+          class="login-card-trigger"
+          type="button"
+          @click="router.push({ name: 'LOGIN', query: { returnTo: '/' } })"
+        >
           <span class="login-card-icon">
             <v-icon icon="mdi-login-variant" size="25"></v-icon>
           </span>
@@ -231,7 +205,12 @@ async function handleSubmitNickname(): Promise<void> {
         <div class="module-operation common-data-content">
           <RouterLink class="module-action-link" to="/gamedata/arknights">
             <span class="module-action-icon">
-              <img class="module-action-icon-image" :src="arknightsIcon" alt="" aria-hidden="true" />
+              <img
+                class="module-action-icon-image"
+                :src="arknightsIcon"
+                alt=""
+                aria-hidden="true"
+              />
             </span>
             <span class="module-action-copy">
               <strong class="module-action-title">明日方舟</strong>
@@ -393,20 +372,6 @@ async function handleSubmitNickname(): Promise<void> {
       </section>
     </template>
 
-    <v-dialog v-model="loginDialog" max-width="520" scrollable>
-      <div class="login-dialog-shell">
-        <button
-          class="login-dialog-close"
-          type="button"
-          aria-label="关闭登录窗口"
-          @click="loginDialog = false"
-        >
-          <v-icon icon="mdi-close" size="20"></v-icon>
-        </button>
-        <LoginView v-if="loginDialog" embedded @success="handleLoginSuccess" />
-      </div>
-    </v-dialog>
-
     <footer v-if="buildTimeLabel" class="debug-footer">前端构建时间 · {{ buildTimeLabel }}</footer>
   </main>
 </template>
@@ -506,8 +471,8 @@ async function handleSubmitNickname(): Promise<void> {
 }
 
 .login-card-trigger:focus-visible,
-.login-dialog-close:focus-visible,
-.identity-edit:focus-visible {
+.identity-edit:focus-visible,
+.identity-account-link:focus-visible {
   outline: 3px solid var(--site-warm);
   outline-offset: 3px;
 }
@@ -629,52 +594,30 @@ async function handleSubmitNickname(): Promise<void> {
   font-size: 11px;
 }
 
-.identity-security {
-  display: grid;
-  grid-column: 1 / -1;
-  gap: 0;
-  padding-top: 11px;
-  border-top: 1px solid var(--site-line);
-}
-
-.identity-security-row {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  gap: 9px;
-  align-items: center;
-  min-height: 49px;
-  padding: 8px 0;
-}
-
-.identity-security-row + .identity-security-row {
-  border-top: 1px solid var(--site-line);
-}
-
-.identity-security-row div {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.identity-security-row strong {
-  font-size: 12px;
-}
-
-.identity-security-row small {
-  overflow: hidden;
-  color: var(--site-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.identity-security-row a {
+.identity-account-link {
   display: inline-flex;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--site-line);
   color: var(--site-accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
+  text-decoration: none;
+}
+
+.identity-account-link:hover {
+  color: var(--site-ink);
+}
+
+.identity-account-link span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -706,16 +649,6 @@ async function handleSubmitNickname(): Promise<void> {
 
 .module-operation {
   min-width: 0;
-}
-
-.security-icon {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--site-accent-soft);
-  color: var(--site-accent);
 }
 
 .module-action-link {
@@ -778,29 +711,6 @@ async function handleSubmitNickname(): Promise<void> {
   color: var(--site-muted);
   font-size: 11px;
   line-height: 1.5;
-}
-
-.login-dialog-shell {
-  position: relative;
-}
-
-.login-dialog-close {
-  position: absolute;
-  z-index: 2;
-  top: 13px;
-  right: 13px;
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  color: var(--site-muted);
-  cursor: pointer;
-}
-
-.login-dialog-close:hover {
-  color: var(--site-ink);
 }
 
 .draft-module-description {
@@ -973,6 +883,11 @@ async function handleSubmitNickname(): Promise<void> {
     width: calc(100% - 32px);
     padding-top: 20px;
     padding-bottom: 40px;
+  }
+
+  .identity-card {
+    width: min(100%, 340px);
+    margin-inline: auto;
   }
 
   .account-header {

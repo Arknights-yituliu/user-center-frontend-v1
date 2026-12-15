@@ -29,12 +29,23 @@ const route = useRoute()
 
 /** OAuth 授权回跳地址：从登录页 / OAuth 安全登录页"去注册"跳转时携带（?redirect=<authorize完整地址>） */
 const oauthRedirect = ref("")
+const returnTo = ref("")
 
 /** 跳转登录页（保留 OAuth 授权回跳参数） */
-function toLogin() {
-    router.push({name: 'LOGIN', query: oauthRedirect.value ? {redirect: oauthRedirect.value} : {}})
+function buildAuthQuery() {
+  const query = {}
+  if (oauthRedirect.value) {
+    query.redirect = oauthRedirect.value
+  }
+  if (returnTo.value) {
+    query.returnTo = returnTo.value
+  }
+  return query
 }
 
+function toLogin() {
+  router.push({name: 'LOGIN', query: buildAuthQuery()})
+}
 /** 基础非空校验 */
 function checkField(value, label) {
     if (!value) {
@@ -77,6 +88,8 @@ async function redirectIfOAuth(token) {
 onMounted(() => {
     // 解析登录页跳转时携带的 OAuth 授权回跳参数
     oauthRedirect.value = route.query.redirect ? String(route.query.redirect) : ""
+const candidate = route.query.returnTo ? String(route.query.returnTo) : ""
+returnTo.value = candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : ""
 })
 
 /** 校验密码规则（与 TCL 一致：6-32 位，数字、字母、@、下划线） */
@@ -185,7 +198,7 @@ async function toRegister() {
         createMessage({type: 'success', text: '注册成功，即将转跳到首页'})
         // 原项目此处跳转 OperatorSurvey 干员导入流程（本项目无该路由），改为跳转首页
         setTimeout(() => {
-            router.push({path: '/'})
+            router.push({path: returnTo.value || '/'})
         }, 1500)
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
@@ -205,7 +218,7 @@ async function toRegister() {
       <div class="auth-intro-copy">
         <p class="auth-kicker">START HERE</p>
         <h1>你的数据，<br /><em>值得被带走。</em></h1>
-        <p>创建一个一图流账号，在不同的一图流服务之间保持自己的资料和使用体验。</p>
+        <p>创建一个酸橙云账号，在不同的一图流服务之间保持自己的资料和使用体验。</p>
       </div>
       <div class="auth-intro-foot">
         <span>02</span>
@@ -216,8 +229,8 @@ async function toRegister() {
     <v-card class="login-card m-a" max-width="440" width="100%">
       <!-- 标题区 -->
       <div class="login-header">
-        <div class="login-eyebrow">一图流账号中心</div>
-        <div class="login-title">创建一图流账号</div>
+        <div class="login-eyebrow">酸橙云账号中心</div>
+        <div class="login-title">创建酸橙云账号</div>
         <div class="login-sub">注册后可以在支持的一图流服务中使用同一个账号</div>
         <v-btn text="已有账号，去登录" variant="text" color="primary" @click="toLogin()"></v-btn>
       </div>

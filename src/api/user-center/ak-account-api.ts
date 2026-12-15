@@ -232,7 +232,7 @@ export function createAkProfile(
   })
 }
 
-/** 删除个人存档或解除森空岛绑定。目标 UID 和来源取自账号列表。 */
+/** 删除游戏档案及其中的干员数据。目标 UID 和来源取自账号列表。 */
 export function deleteAkProfile(akUid: string, source: AkDataSource): Promise<TclResponse<void>> {
   return tclRequest<void>({
     method: 'DELETE',

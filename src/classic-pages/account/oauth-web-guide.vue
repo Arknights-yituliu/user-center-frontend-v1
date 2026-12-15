@@ -292,7 +292,7 @@ onBeforeUnmount(() => observer?.disconnect())
           OAuth2 开发者指南
         </div>
         <h1>无后端 Web 应用接入</h1>
-        <p>使用 Authorization Code + PKCE S256 安全接入一图流用户中心</p>
+        <p>使用 Authorization Code + PKCE S256 安全接入酸橙云用户中心</p>
       </div>
       <v-btn to="/user/oauth-clients" variant="outlined" color="primary" prepend-icon="mdi-api">
         客户端管理

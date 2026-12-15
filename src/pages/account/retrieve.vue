@@ -1,7 +1,7 @@
 <script setup>
 import {ref} from "vue";
 import {createMessage} from "../../utils/message";
-import {useRouter} from "vue-router";
+import {useRouter, useRoute} from "vue-router";
 import {sendResetCode, resetPassword} from "../../api/user-center/user-api";
 
 /** 当前步骤：sendCode=账号验证 resetPassword=设置新密码 resetSuccessful=完成 */
@@ -23,6 +23,9 @@ const sendCodeLoading = ref(false)
 const codeCountdown = ref(0)
 
 const router = useRouter()
+const route = useRoute()
+const candidate = route.query.returnTo ? String(route.query.returnTo) : ""
+const returnTo = ref(candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : "")
 
 /** 基础非空校验 */
 function checkField(value, label) {
@@ -101,7 +104,7 @@ async function toResetPassword() {
 
 /** 完成重置后跳转登录页（重置会踢出全部会话，需重新登录） */
 function backToLogin() {
-    router.push({name: "LOGIN"})
+    router.push({name: "LOGIN", query: returnTo.value ? {returnTo: returnTo.value} : {}})
 }
 </script>
 

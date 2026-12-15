@@ -1,6 +1,6 @@
 # 酸橙云用户中心本地待办
 
-> 核对日期：2026-11-30。以下内容按当前前端代码整理，重点标出后端需要调整或确认的具体页面、组件、函数和接口。
+> 核对日期：2026-12-12。以下内容按当前前端代码整理，重点标出后端需要调整或确认的具体页面、组件、函数和接口。
 >
 > 标记说明：`[推测]` 表示前端无法从现有代码确认的接口路径、字段名或业务规则，只作为待后端确认的方向，不应直接视为已确定契约。
 
@@ -31,6 +31,67 @@
 - 现有接口：`GET /user/ef-accounts`、`GET /user/ef-accounts/player-data?roleId=...&serverId=...`。
 - 后端需要保证：`roleId` 和 `serverId` 非空、稳定，并且同一用户下 `(serverId, roleId)` 唯一；列表、详情和保存接口对同一角色使用一致的身份组合。
 - `[推测]` 如果未来同一角色允许多个来源或多份档案，现有 `(serverId, roleId)` 复合键将不够区分，届时需要增加档案 ID或来源字段，具体是否需要由后端数据模型决定。
+
+### 11. OAuth 登录回跳地址与一次性票据需要由后端绑定校验
+
+- 页面：`/oauth2/login`、`/oauth2/consent`；兼容入口还包括普通登录页携带 `?redirect=...` 以及注册页携带 OAuth 回跳参数的场景。
+- 前端定位：`src/pages/account/oauth-login.vue`、`src/classic-pages/account/oauth-login.vue` 的 `oauthRedirect`、`redirectIfOAuth`、`handleLoginSuccess`；`src/api/user-center/user-api.ts` 的 `getOAuthTicket`；`src/composables/useOAuthConsent.ts` 的 `redirectToLogin` 和确认回跳逻辑。
+- 现有链路：登录页从 URL 读取 `redirect`，登录成功后调用 `POST /oauth2/ticket`，再把返回的 `tcl_ticket` 附加到回跳地址并跳转。
+- 当前前端无法独立证明 URL 中的 `redirect` 一定来自可信的授权请求；如果只依赖前端传入的地址，可能出现任意回跳地址或把一次性票据带到非预期地址的风险。
+- 后端需要：
+  - 根据 `client_id` 精确校验已登记的 `redirect_uri`，不要仅按前端传入的地址放行；如允许多个回调地址，应逐一登记并做精确匹配。
+  - 将 `pending_id`、客户端、回调地址、`state`、PKCE 参数（如适用）和当前授权流程绑定，不能只凭一个 URL 参数换取票据。
+  - 使 `tcl_ticket` 具备短有效期、一次性消费和授权流程绑定属性，不能被其他客户端或其他回调地址重复兑换。
+  - 对回调地址不匹配、授权单过期、票据已消费、票据与客户端不匹配等情况返回稳定的业务错误码和可展示的错误原因。
+- `[推测]` 现有 `POST /oauth2/ticket` 可能可以继续复用，但必须明确它是否已经校验授权单和回调地址；如果没有，需要由后端补充校验或新增明确的授权票据接口。
+
+### 12. 正式会话与 OAuth 临时会话的令牌语义需要明确
+
+- 页面：普通登录、OAuth 登录、OAuth 授权确认、所有需要登录的用户中心页面。
+- 前端定位：`src/api/user-center/request.ts` 的 `UC_TOKEN`、`UC_TMP_TOKEN`、`getTclToken`、`getTclTmpToken`、`tclRequest`；`src/api/user-center/user-api.ts` 的 `logoutTclSession`、`getOAuthTicket`。
+- 当前行为：普通登录写入 `UC_TOKEN`；OAuth 登录写入 `UC_TMP_TOKEN`；统一请求封装在没有显式 Token 时优先使用临时 Token，再使用正式 Token。
+- 当前风险：用户中断 OAuth 流程或临时 Token 清理失败后，后续普通请求可能误用临时会话；普通退出登录也需要确认服务端注销的是正式会话，而不是残留的 OAuth 临时会话。
+- 后端需要明确：
+  - 正式会话 Token 与 OAuth 临时 Token 是否属于不同会话类型，是否有不同权限和有效期。
+  - `POST /auth/logout` 是否只注销请求中携带的那个 Token，是否支持幂等调用。
+  - OAuth 临时 Token 是否只能调用换票、授权确认等指定接口，能否访问用户资料、游戏数据和写入接口。
+  - 临时 Token 的有效期、主动失效条件、授权取消后的失效规则，以及授权流程异常中断后的服务端清理规则。
+  - Token 过期、撤销、被踢下线时，所有受保护接口是否返回统一的会话失效错误。
+- `[推测]` 前端可以通过所有 OAuth 请求显式传入临时 Token 来降低混用风险，但正式/临时会话的权限边界仍必须由后端强制执行，不能依赖前端选择请求 Token。
+
+### 13. 登录失效、退出登录和重置密码后的会话处理需要统一
+
+- 页面：`/login`、`/user/profile`、`/user/email`、`/gamedata-import`、`/projects`、OAuth 授权确认页，以及旧版 `/classic/*` 对应页面。
+- 前端当前依赖的错误码：多个页面把 `80001`、`80002` 当作未登录或会话失效处理，但 `tclRequest` 本身只弹出错误并拒绝请求。
+- 后端需要保证：
+  - 所有需要正式登录的接口，对缺少 Token、Token 过期、Token 被撤销、Token 被踢下线返回一致的会话失效语义；不能不同接口使用互相冲突的错误码。
+  - `GET /user/profile`、账号列表、游戏数据读取、数据写入、OAuth 授权确认等接口的会话失效响应结构保持一致，至少包含稳定的 `code` 和用户可理解的 `msg`。
+  - `POST /auth/logout` 在 Token 已过期或已被注销时仍保持幂等，前端可以安全清理本地会话。
+  - `POST /auth/reset-password` 成功后的“踢出全部会话”范围明确，包括正式会话、OAuth 临时会话以及其他设备会话。
+  - 如后端支持刷新会话或多设备登录，需要明确刷新、撤销、单设备退出和全部退出之间的关系。
+- `[推测]` 目前前端没有统一的刷新 Token 接口和会话续期逻辑；如果后端不提供续期能力，需明确前端只能在失效后重新登录，避免前端自行猜测续期方式。
+
+### 14. Token 存储方式、Cookie 和跨域安全策略需要确认
+
+- 前端现状：正式 Token 和 UID 存在浏览器 `localStorage`；请求同时使用 `Authorization: Bearer ...` 和 `withCredentials: true`；线上 TCL 地址为 `https://auth.yituliu.cn`，本地开发地址为 `http://127.0.0.1:8080`。
+- 后端需要明确最终会话方案：
+  - 如果以 Bearer Token 为主，需明确 Token 有效期、轮换、撤销、泄露后的失效策略，以及是否真的需要同时发送 Cookie。
+  - 如果 Cookie 参与认证，应使用合适的 `HttpOnly`、`Secure`、`SameSite` 属性，并提供 CSRF 防护；不能只依赖前端不发起跨站请求。
+  - 明确允许的前端来源、`Access-Control-Allow-Credentials`、预检请求和 `TCL-Client-Id` 校验规则，确保开发环境和正式环境行为一致。
+  - 明确重置密码、退出登录、修改邮箱等高风险操作是否需要服务端再次校验会话或执行二次验证。
+- `[推测]` 如果后端完全不依赖 Cookie，前端的 `withCredentials: true` 可能可以移除；是否移除必须以后端实际认证链路和跨域配置为准。
+
+### 15. 登录与邮箱验证码接口需要服务端限流和防枚举契约
+
+- 接口：`POST /auth/login`、`POST /auth/send-code`、`POST /auth/reset-code`、`POST /auth/reset-password`。
+- 前端现状：登录页只有必填和邮箱格式校验；验证码按钮有 60 秒倒计时，但该倒计时只存在于当前页面，不能替代服务端限流。
+- 后端需要：
+  - 按 IP、账号、邮箱、设备或其他合理维度限制登录失败、验证码发送、验证码校验和密码重置尝试次数。
+  - 服务端强制校验验证码用途，区分 `login`、`register`、`reset-password` 等场景，验证码应短期有效、一次性使用，并与目标邮箱和流程绑定。
+  - 对不存在的账号、错误密码、未绑定邮箱等情况设计不泄露账号存在性的响应策略；前端可展示的文案应与后端错误码稳定对应。
+  - 明确触发限流、暂时冻结、验证码失效、验证码错误次数超限时的错误码、重试时间和用户提示字段。
+  - 如需要图形验证码、人机校验或二次验证，应提供触发条件、挑战信息和提交接口，避免前端自行猜测触发规则。
+- `[推测]` 前端当前的 60 秒倒计时只是交互提示，不能视为后端已完成限流；是否需要增加验证码挑战组件需要以后端风控策略为准。
 
 ## 前端待办（不依赖后端）
 

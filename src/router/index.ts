@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import UserView from '../pages/UserView.vue'
+import AccountView from '../pages/account.vue'
 import { getTclToken } from '../api/user-center/request'
 import ProjectsView from '../pages/ProjectsView.vue'
 import ColorView from '../pages/ColorView.vue'
@@ -68,17 +69,21 @@ const router = createRouter({
       },
     },
     {
-      path: '/projects/:slug',
-      name: 'PROJECT_DETAIL',
-      redirect: { name: 'PROJECTS' },
-    },
-    {
       // 新版用户中心允许未登录访问，登录后再展示真实资料
       path: '/home',
       name: 'USER_PROFILE',
       component: UserView,
       meta: {
         title: '账号首页',
+      },
+    },
+    {
+      path: '/account',
+      name: 'ACCOUNT',
+      component: AccountView,
+      meta: {
+        title: '个人中心',
+        requiresAuth: true,
       },
     },
     {
@@ -91,13 +96,6 @@ const router = createRouter({
         requiresAuth: true,
       },
     },
-    { path: '/user/profile', redirect: { name: 'USER_PROFILE' } },
-    {
-      // 旧通用数据维护页面已下线，统一跳转到游戏数据管理页
-      path: '/common-data',
-      redirect: { name: 'GAME_DATA' },
-    },
-    { path: '/user/common-data', redirect: { name: 'GAME_DATA' } },
     {
       // 游戏数据管理：独立于通用数据维护的 TCL 账号数据链路
       path: '/gamedata/arknights',
@@ -107,14 +105,12 @@ const router = createRouter({
         title: '游戏数据·明日方舟',
       },
     },
-    { path: '/user/arknights-game-data', redirect: { name: 'GAME_DATA' } },
     {
       path: '/gamedata/endfield',
       name: 'ENDFIELD_GAME_DATA',
       component: () => import('../pages/EndfieldGameDataView.vue'),
       meta: { title: '游戏数据·终末地' },
     },
-    { path: '/user/endfield-game-data', redirect: { name: 'ENDFIELD_GAME_DATA' } },
     {
       // 数据导入：森空岛导入、JSON 导入与 PAT 签发
       path: '/gamedata-import',
@@ -142,7 +138,6 @@ const router = createRouter({
         classicShell: true,
       },
     },
-    { path: '/classic', redirect: { name: 'CLASSIC_HOME' } },
     {
       path: '/classic/user/profile',
       name: 'CLASSIC_USER_PROFILE',
@@ -270,8 +265,6 @@ const router = createRouter({
         classicShell: true,
       },
     },
-    { path: '/classic/account/retrieve', redirect: { name: 'CLASSIC_RETRIEVE' } },
-    { path: '/classic/account/email', redirect: { name: 'CLASSIC_BIND_EMAIL' } },
     {
       // 绑定/换绑邮箱：requiresAuth=true 需登录
       path: '/user/email',
@@ -359,14 +352,6 @@ const router = createRouter({
       },
     },
     {
-      path: '/account/login',
-      redirect: (to) => ({
-        name: 'LOGIN',
-        query: to.query,
-        hash: to.hash,
-      }),
-    },
-    {
       // OAuth 安全登录页：authorize 未登录时跳转进入（302 携带 ?redirect=<authorize地址>）。
       // 区别于普通登录页：不读取本地 TCL token 自动换票、登录后不将 token 写入 localStorage
       path: '/oauth2/login',
@@ -396,9 +381,6 @@ const router = createRouter({
         hideSidebar: true,
       },
     },
-    // 旧路径兼容：重定向到用户中心页面
-    { path: '/account/retrieve', redirect: { name: 'RETRIEVE' } },
-    { path: '/account/email', redirect: { name: 'BIND_EMAIL' } },
   ],
 })
 

@@ -212,7 +212,7 @@ async function toRegister() {
     <v-card class="login-card m-a" max-width="440" width="100%">
       <!-- 标题区 -->
       <div class="login-header">
-        <div class="login-title">注册一图流账号</div>
+        <div class="login-title">注册酸橙云账号</div>
         <div class="login-sub">使用统一用户中心（UserCenter）账号</div>
         <v-btn text="已有账号，去登录" variant="text" color="primary" @click="toLogin()"></v-btn>
       </div>
@@ -312,7 +312,7 @@ async function toRegister() {
               注册需填写用户名、邮箱与邮箱验证码，邮箱可用于找回密码。
             </p>
             <p>
-              *此账号为一图流账号，与鹰角网络通行证(明日方舟游戏账号)无关，仅为保存您的干员练度数据使用
+              *此账号为酸橙云账号，与鹰角网络通行证(明日方舟游戏账号)无关，仅为保存您的干员练度数据使用
             </p>
             <p>
               *为了您的账号安全，注册时的密码不要与您其他重要账号的密码相同

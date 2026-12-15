@@ -121,7 +121,10 @@ async function handleLogout(): Promise<void> {
               </span>
             </RouterLink>
 
-            <template v-for="item in siteNavigation" :key="isNavigationMenu(item) ? item.key : item.to">
+            <template
+              v-for="item in siteNavigation"
+              :key="isNavigationMenu(item) ? item.key : item.to"
+            >
               <v-menu v-if="isNavigationMenu(item)" location="bottom start" :offset="4">
                 <template #activator="{ props }">
                   <button
@@ -176,12 +179,27 @@ async function handleLogout(): Promise<void> {
           </nav>
 
           <div class="header-actions">
-            <template v-if="loggedIn">
-              <button class="logout-button" type="button" aria-label="退出登录" @click="handleLogout">
-                <v-icon icon="mdi-logout-variant"></v-icon>
-              </button>
-            </template>
-            <RouterLink v-else to="/login" class="login-link" @click="closeMobileNavigation">登录</RouterLink>
+            <RouterLink
+              to="/account"
+              class="account-link"
+              aria-label="个人中心"
+              @click="closeMobileNavigation"
+            >
+              <v-icon icon="mdi-account-circle-outline" size="19"></v-icon>
+              <span>个人中心</span>
+            </RouterLink>
+            <button
+              v-if="loggedIn"
+              class="logout-button"
+              type="button"
+              aria-label="退出登录"
+              @click="handleLogout"
+            >
+              <v-icon icon="mdi-logout-variant"></v-icon>
+            </button>
+            <RouterLink v-else to="/login" class="login-link" @click="closeMobileNavigation"
+              >登录</RouterLink
+            >
           </div>
         </div>
 
@@ -191,7 +209,10 @@ async function handleLogout(): Promise<void> {
           class="site-mobile-nav"
           aria-label="页面导航"
         >
-          <template v-for="item in siteNavigation" :key="isNavigationMenu(item) ? item.key : item.to">
+          <template
+            v-for="item in siteNavigation"
+            :key="isNavigationMenu(item) ? item.key : item.to"
+          >
             <div v-if="isNavigationMenu(item)" class="site-mobile-nav-group">
               <div
                 class="site-mobile-nav-heading"
@@ -263,8 +284,8 @@ async function handleLogout(): Promise<void> {
   --site-pink: #ef78a8;
   --site-shadow: 0 18px 50px rgb(25 118 197 / 0.12);
   --v-theme-font-family:
-    'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont,
-    'Segoe UI', sans-serif;
+    'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 *,
@@ -421,6 +442,7 @@ a {
 }
 
 .login-link,
+.account-link,
 .logout-button {
   border: 0;
   background: transparent;
@@ -429,6 +451,18 @@ a {
 }
 
 .login-link:hover {
+  color: var(--site-ink);
+}
+
+.account-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.account-link:hover {
   color: var(--site-ink);
 }
 
@@ -620,6 +654,10 @@ a {
 
 @media (max-width: 520px) {
   .brand-copy small {
+    display: none;
+  }
+
+  .account-link span {
     display: none;
   }
 

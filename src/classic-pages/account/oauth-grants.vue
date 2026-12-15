@@ -116,7 +116,7 @@ function splitScopes(scope: string): string[] {
       <div class="text-center pa-10">
         <v-icon icon="mdi-shield-lock-outline" size="48" color="grey-lighten-1"></v-icon>
         <div class="mt-4 text-medium-emphasis">你还没有授权任何第三方应用</div>
-        <div class="mt-1 empty-sub">使用第三方网站通过一图流账号登录后，会在这里展示</div>
+        <div class="mt-1 empty-sub">使用第三方网站通过酸橙云账号登录后，会在这里展示</div>
       </div>
     </v-card>
 

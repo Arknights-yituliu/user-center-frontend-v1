@@ -6,14 +6,6 @@ import {useRoute, useRouter} from "vue-router";
 import {getTclToken, setTclSession} from "../../api/user-center/request";
 import {getOAuthTicket, login, sendEmailCode} from "../../api/user-center/user-api";
 
-const props = defineProps({
-    embedded: {
-        type: Boolean,
-        default: false,
-    },
-})
-const emit = defineEmits(['success'])
-
 /** 登录表单：accountType=password 时用 账号(邮箱或用户名)+密码；accountType=email 时用 邮箱+验证码 */
 const inputContent = ref({
     accountType: 'password',
@@ -79,15 +71,26 @@ onMounted(() => {
 })
 
 /** 跳转注册页：处于 OAuth 回跳流程时携带 redirect，供注册成功后回跳授权 */
+/** 跳转注册页与找回密码页：继续携带当前回跳上下文 */
+function buildAuthQuery() {
+  const query = {}
+  if (oauthRedirect.value) {
+    query.redirect = oauthRedirect.value
+  }
+  if (returnTo.value) {
+    query.returnTo = returnTo.value
+  }
+  return query
+}
+
 function toRegister() {
-    router.push({name: 'REGISTER', query: oauthRedirect.value ? {redirect: oauthRedirect.value} : {}})
+  router.push({name: 'REGISTER', query: buildAuthQuery()})
 }
 
 /** 跳转忘记密码页 */
 function toRetrieve() {
-    router.push({name: "RETRIEVE"})
+  router.push({name: "RETRIEVE", query: buildAuthQuery()})
 }
-
 /** 基础非空校验 */
 function checkField(value, label) {
     if (!value) {
@@ -134,12 +137,7 @@ async function sendVerificationCode() {
  */
 function handleLoginSuccess(data) {
     setTclSession(data.token, data.uid)
-    if (props.embedded) {
-        createMessage({type: 'success', text: '登录成功'})
-        emit('success', data)
-        return
-    }
-    // 处于 OAuth 授权回跳流程时，直接换票回跳继续授权，不走普通跳转
+
     if (oauthRedirect.value) {
         redirectIfOAuth()
         return
@@ -205,29 +203,11 @@ async function toLogin() {
 </script>
 
 <template>
-  <div class="auth-page" :class="{'auth-page-embedded': props.embedded}">
-    <section v-if="!props.embedded" class="auth-intro">
-      <div class="auth-intro-top">
-        <img src="/logo.svg" alt="" width="40" height="40" />
-        <span>一图流 / ACCOUNT</span>
-      </div>
-      <div class="auth-intro-copy">
-        <p class="auth-kicker">ONE FLOW ACCOUNT</p>
-        <h1>把重要的，<br /><em>放在一起。</em></h1>
-        <p>一个账号，连接一图流相关服务。管理资料、保护账号，也让你的数据始终跟着你。</p>
-      </div>
-      <div class="auth-intro-foot">
-        <span>01</span>
-        <span>简洁 · 安全 · 属于你</span>
-      </div>
-    </section>
-
+  <div class="auth-page">
     <v-card class="login-card m-a" max-width="440" width="100%">
       <!-- 标题区 -->
       <div class="login-header">
-        <div class="login-eyebrow">一图流账号中心</div>
-        <div class="login-title">登录一图流账号</div>
-        <div class="login-sub">管理你的账号信息，并在支持的一图流服务中使用同一个账号</div>
+        <div class="login-title">登录酸橙云账号</div>
       </div>
 
       <v-tabs v-model="inputContent.accountType" bg-color="primary" grow>
@@ -336,97 +316,13 @@ async function toLogin() {
 
 <style scoped>
 .auth-page {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
-  gap: clamp(48px, 9vw, 150px);
+  display: flex;
+  justify-content: center;
   align-items: center;
-  max-width: 1180px;
+  max-width: 620px;
   min-height: calc(100vh - 79px);
   margin: 0 auto;
   padding: 64px 42px;
-}
-
-.auth-page-embedded {
-  display: block;
-  min-height: 0;
-  max-width: none;
-  padding: 0;
-}
-
-.auth-intro {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 560px;
-  padding: 12px 0 0;
-}
-
-.auth-intro-top {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--site-muted);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.16em;
-}
-
-.auth-intro-top img {
-  display: block;
-  width: 40px;
-  height: 40px;
-  padding: 5px;
-  border: 1px solid var(--site-ink);
-  border-radius: 50%;
-  background: var(--site-accent);
-  filter: brightness(0) invert(1);
-}
-
-.auth-intro-copy {
-  margin: auto 0;
-  padding: 80px 0;
-}
-
-.auth-kicker {
-  margin: 0;
-  color: var(--site-accent);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.16em;
-}
-
-.auth-intro h1 {
-  margin: 20px 0 0;
-  color: var(--site-ink);
-  font-size: clamp(52px, 7vw, 92px);
-  font-weight: 650;
-  letter-spacing: -0.065em;
-  line-height: 0.92;
-}
-
-.auth-intro h1 em {
-  color: var(--site-accent);
-  font-style: normal;
-}
-
-.auth-intro-copy > p:last-child {
-  max-width: 390px;
-  margin: 28px 0 0;
-  color: var(--site-muted);
-  font-size: 15px;
-  line-height: 1.8;
-}
-
-.auth-intro-foot {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 18px;
-  border-top: 1px solid var(--site-line);
-  color: var(--site-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 
 .login-card {
@@ -435,12 +331,6 @@ async function toLogin() {
   background: var(--site-surface) !important;
   box-shadow: 14px 14px 0 var(--site-accent) !important;
   overflow: hidden;
-}
-
-.auth-page-embedded .login-card {
-  max-width: none !important;
-  border: 0 !important;
-  box-shadow: none !important;
 }
 
 .login-header {
@@ -454,21 +344,6 @@ async function toLogin() {
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.04em;
-}
-
-.login-eyebrow {
-  margin-bottom: 10px;
-  color: var(--site-accent);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.15em;
-}
-
-.login-sub {
-  max-width: 330px;
-  color: var(--site-muted);
-  font-size: 13px;
-  line-height: 1.65;
 }
 
 .login-card :deep(.v-tabs) {
@@ -538,22 +413,8 @@ async function toLogin() {
 
 @media (max-width: 800px) {
   .auth-page {
-    grid-template-columns: 1fr;
-    gap: 28px;
     min-height: 0;
     padding: 42px 24px 56px;
-  }
-
-  .auth-intro {
-    min-height: 0;
-  }
-
-  .auth-intro-copy {
-    padding: 58px 0 42px;
-  }
-
-  .auth-intro h1 {
-    font-size: 58px;
   }
 }
 
@@ -561,10 +422,6 @@ async function toLogin() {
   .auth-page {
     padding-right: 16px;
     padding-left: 16px;
-  }
-
-  .auth-intro h1 {
-    font-size: 48px;
   }
 
   .login-header,

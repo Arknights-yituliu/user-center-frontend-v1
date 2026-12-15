@@ -368,10 +368,7 @@ async function submitDeleteProfile(): Promise<void> {
       cancelAccountNoteEdit()
     }
     deleteAccountDialog.value = false
-    createMessage({
-      text: source === 'skland' ? `已解除森空岛账号 ${akUid} 的绑定` : `已删除个人存档 ${akUid}`,
-      type: 'success',
-    })
+    createMessage({ text: `已删除游戏档案 ${akUid}`, type: 'success' })
     await loadAccounts()
   } catch {
     // 请求层显示删除失败的原因。
@@ -936,7 +933,7 @@ onBeforeUnmount(() => {
               type="button"
               @click="deleteTarget = activeAccount ?? null"
             >
-              {{ activeAccount.source === 'skland' ? '解除森空岛绑定' : '删除游戏档案' }}
+              删除游戏档案
             </button>
           </div>
         </div>
@@ -946,13 +943,10 @@ onBeforeUnmount(() => {
     <v-dialog v-model="deleteAccountDialog" :persistent="isDeletingProfile" max-width="460">
       <v-card rounded="4">
         <v-card-title>
-          {{ deleteTarget?.source === 'skland' ? '解除森空岛绑定' : '删除游戏档案' }}
+          删除游戏档案
         </v-card-title>
         <v-card-text>
-          <p v-if="deleteTarget?.source === 'skland'">
-            解除当前酸橙云账号与此森空岛账号的绑定，共享游戏数据会保留。
-          </p>
-          <p v-else>删除此个人存档及其中的干员数据。</p>
+          <p>删除此游戏档案及其中的干员数据。</p>
           <strong v-if="deleteTarget" class="operator-delete-target">
             {{ accountDisplayName(deleteTarget) }}
             <template v-if="deleteTarget.nickName?.trim()"> · UID {{ deleteTarget.akUid }}</template>
@@ -969,7 +963,7 @@ onBeforeUnmount(() => {
             :loading="isDeletingProfile"
             @click="submitDeleteProfile"
           >
-            {{ deleteTarget?.source === 'skland' ? '确认解绑' : '确认删除' }}
+            确认删除
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -2040,6 +2034,7 @@ onBeforeUnmount(() => {
 
 .operator-filter-group {
   width: max-content;
+  min-width: 0;
   max-width: 100%;
   margin: 0;
   padding: 0;

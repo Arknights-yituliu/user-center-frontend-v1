@@ -28,7 +28,7 @@ const {
       <!-- 标题区 -->
       <div class="consent-header">
         <div class="consent-title">授权确认</div>
-        <div class="consent-sub" v-if="consentInfo">「{{ consentInfo.clientName }}」申请访问你的一图流账号</div>
+        <div class="consent-sub" v-if="consentInfo">「{{ consentInfo.clientName }}」申请访问你的酸橙云账号</div>
       </div>
 
       <v-card-text>
