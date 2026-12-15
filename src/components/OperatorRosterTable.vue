@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watchEffect } from 'vue'
 import OperatorCellEditor from './OperatorCellEditor.vue'
 import { getRosterRarity, type EditableField, type RosterRow } from '../utils/operator-roster'
 import {
@@ -22,8 +23,38 @@ const props = defineProps<{
   rows: RosterRow[]
   operatorStatic: OperatorStaticData
   editable?: boolean
+  editingToolbar?: HTMLElement
+  mixedOwnership?: boolean
 }>()
-const emit = defineEmits<{ edit: [row: RosterRow, field: EditableField, value: number] }>()
+const table = ref<HTMLTableElement>()
+
+// 横向滚动容器会截断原生 sticky，移动原表头以保留列宽和横向位置。
+watchEffect((onCleanup) => {
+  const element = table.value
+  const head = element?.tHead
+  const toolbar = props.editingToolbar
+  if (!element || !head) return
+  function positionHeader() {
+    if (!element || !head) return
+    const bounds = element.getBoundingClientRect()
+    const top = 60 + (toolbar?.offsetHeight ?? 0)
+    const shift = Math.max(0, Math.min(top - bounds.top, bounds.height - head.offsetHeight))
+    head.style.setProperty('--header-shift', `${shift}px`)
+  }
+  const observer = new ResizeObserver(positionHeader)
+  observer.observe(element)
+  if (toolbar) observer.observe(toolbar)
+  window.addEventListener('scroll', positionHeader, { passive: true })
+  positionHeader()
+  onCleanup(() => {
+    observer.disconnect()
+    window.removeEventListener('scroll', positionHeader)
+  })
+})
+const emit = defineEmits<{
+  edit: [row: RosterRow, field: EditableField, value: number]
+  undo: [id: string]
+}>()
 const skillFields = ['skill1', 'skill2', 'skill3'] as const
 const moduleSlots = ['X', 'Y', 'D', 'A', 'B'] as const
 
@@ -91,7 +122,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
 
 <template>
   <div class="operator-roster-table-wrap">
-    <table class="operator-roster-table" aria-label="干员数据">
+    <table ref="table" class="operator-roster-table" aria-label="干员数据">
       <thead>
         <tr class="operator-roster-header-desktop">
           <th scope="col">干员</th>
@@ -131,7 +162,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="operator in rows" :key="operator.id">
+        <tr v-for="operator in rows" :key="operator.id" :class="{ 'is-unowned': mixedOwnership && !operator.owned && !operator.dirty }">
           <td class="operator-roster-operator">
             <div class="operator-roster-operator-inner">
               <img
@@ -171,9 +202,20 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
                 </span>
                 <span v-else class="operator-roster-meta">未知职业</span>
               </div>
+              <button
+                v-if="operator.dirty"
+                class="operator-undo"
+                type="button"
+                :disabled="!editable"
+                title="撤销该干员的全部修改"
+                :aria-label="`撤销${getOperatorDisplayName(operatorStatic, operator.id)}的全部修改`"
+                @click="emit('undo', operator.id)"
+              >
+                <v-icon icon="mdi-undo" size="18" />
+              </button>
             </div>
           </td>
-          <td>
+          <td :class="{ 'field-changed': operator.changedFields?.includes('owned') }">
             <button
               type="button"
               :class="[
@@ -189,7 +231,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
             </button>
           </td>
           <td>{{ getRosterRarity(operator, operatorStatic) }}</td>
-          <td>
+          <td :class="{ 'field-changed': operator.changedFields?.includes('level') }">
             <OperatorCellEditor
               kind="level"
               label="修改等级"
@@ -200,7 +242,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
               @commit="emit('edit', operator, 'level', $event)"
             />
           </td>
-          <td>
+          <td :class="{ 'field-changed': operator.changedFields?.includes('evolvePhase') }">
             <OperatorCellEditor
               kind="elite"
               label="修改精英化"
@@ -212,7 +254,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
             />
           </td>
           <td>{{ operator.owned ? operator.potentialRank + 1 : 0 }}</td>
-          <td>
+          <td :class="{ 'field-changed': operator.changedFields?.includes('mainSkillLevel') }">
             <OperatorCellEditor
               kind="main-skill"
               label="修改通用技能等级"
@@ -223,7 +265,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
               @commit="emit('edit', operator, 'mainSkillLevel', $event)"
             />
           </td>
-          <td v-for="(field, index) in skillFields" :key="field">
+          <td v-for="(field, index) in skillFields" :key="field" :class="{ 'field-changed': operator.changedFields?.includes(field) }">
             <div class="operator-roster-progress">
               <OperatorCellEditor
                 v-if="skillIconUrl(operator.id, index)"
@@ -257,7 +299,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
               <span v-else class="operator-roster-empty">{{ operator[field] || '—' }}</span>
             </div>
           </td>
-          <td v-for="slot in moduleSlots" :key="slot">
+          <td v-for="slot in moduleSlots" :key="slot" :class="{ 'field-changed': operator.changedFields?.includes(`equip${slot}`) }">
             <div class="operator-roster-progress">
               <OperatorCellEditor
                 v-if="equipIconUrl(operator.id, slot)"
@@ -351,6 +393,28 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
   font-size: 16px;
 }
 
+.is-unowned .operator-avatar-img {
+  filter: saturate(0.55);
+}
+
+.is-unowned .operator-roster-name {
+  color: var(--site-muted);
+}
+
+@container roster (width > 720px) {
+  .operator-roster-table thead {
+    position: relative;
+    z-index: 3;
+    transform: translateY(var(--header-shift, 0px));
+    background: var(--site-surface);
+    box-shadow: 0 1px var(--site-line);
+  }
+
+  .operator-roster-table tr > :is(:nth-child(3), :nth-child(6), :nth-child(10)) {
+    border-right: 1px solid var(--site-line);
+  }
+}
+
 .operator-roster-header-mobile {
   display: none;
 }
@@ -389,6 +453,21 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
+}
+
+.operator-undo {
+  flex: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  width: 30px;
+  height: 30px;
+  color: var(--site-accent);
+  border-radius: 4px;
+}
+
+.operator-undo:is(:hover, :focus-visible) {
+  background: var(--site-accent-soft);
 }
 
 .operator-roster-operator-copy {
@@ -659,7 +738,19 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
   }
 
   .operator-roster-operator-inner {
-    gap: 6px;
+    gap: 4px;
+  }
+
+  .operator-roster-operator-inner:has(.operator-undo) .operator-roster-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+
+  .operator-roster-operator-inner:has(.operator-undo) .operator-roster-manual-tag {
+    display: block;
+    width: fit-content;
+    margin-left: 0;
   }
 
   .operator-roster-operator-copy {
@@ -680,5 +771,10 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
     width: clamp(24px, 6cqi, 38px);
     height: clamp(24px, 6cqi, 38px);
   }
+}
+.operator-roster-table tbody tr > td.field-changed {
+  background: #fff0ba;
+  color: var(--site-ink);
+  box-shadow: inset 0 -2px var(--site-warm);
 }
 </style>

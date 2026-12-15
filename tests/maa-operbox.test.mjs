@@ -24,6 +24,20 @@ const operators = JSON.parse(
 )
 const data = { operators }
 const angel = 'char_103_angel'
+
+test('manual edits track individual fields and exclude fully restored operators from upload', () => {
+  const [base] = roster.buildRosterRows([{ id: angel, level: 60 }], { operators: {} })
+  let row = roster.editRosterField(base, base, 'level', 70)
+  row = roster.editRosterField(base, row, 'owned', 0)
+  assert.deepEqual([...row.changedFields], ['level', 'owned'])
+  row = roster.editRosterField(base, row, 'level', 60)
+  assert.deepEqual([...row.changedFields], ['owned'])
+  assert.equal(roster.buildManualUploadPayload([row])[0].owned, 0)
+  row = roster.editRosterField(base, row, 'owned', 1)
+  assert.equal(row.dirty, false)
+  assert.equal(roster.buildManualUploadPayload([row]).length, 0)
+})
+
 const amiya = 'char_002_amiya'
 const merge = (input, cloud = []) =>
   mergeMaaOperators(cloud, parseMaaOperBox('\uFEFF' + JSON.stringify(input)), data)

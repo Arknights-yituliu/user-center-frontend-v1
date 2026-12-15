@@ -105,22 +105,24 @@ test('PATs with renamed scopes map to the correct game, connection and readable 
   }
 })
 
-test('game data page selects new game scopes and inherited scopes for the active account', () => {
+test('game data shortcuts require an exact single-game scope for the active account', () => {
   const pats = {
     value: [
+      { id: 0, scope: 'all', expiresInSeconds: 60, token: prefixedToken,
+        payload: { game_uid: '42', source: 'skland' } },
       { id: 1, scope: 'endfield-data.read', expiresInSeconds: 60, payload: { game_uid: '42' } },
       { id: 2, scope: 'arknights-data.read', expiresInSeconds: 0, payload: { game_uid: '42' } },
       { id: 3, scope: 'arknights-data.read', expiresInSeconds: 60, payload: { game_uid: 'other' } },
       { id: 4, scope: 'arknights-data.read', expiresInSeconds: 60, token: prefixedToken,
         payload: { game_uid: '42', source: 'skland' } },
-      { id: 5, scope: 'gama-data.write', expiresInSeconds: 60, payload: { game_uid: '42' } },
+      { id: 5, scope: 'arknights-data.write', expiresInSeconds: 60, payload: { game_uid: '42' } },
     ],
   }
   const activeSource = { value: 'skland' }
   const activeAkUid = { value: '42' }
   const gameData = loadPageLogic(
     'GameDataView',
-    ['gameDataTokenScopes', 'coversGameDataScope', 'findActiveGameDataToken'],
+    ['gameDataTokenScopes', 'findActiveGameDataToken'],
     {
       pats,
       activeSource,
@@ -131,11 +133,10 @@ test('game data page selects new game scopes and inherited scopes for the active
   )
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.read).id, 4)
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.write).id, 5)
-  pats.value = [
-    { id: 6, scope: 'gama-data.read', expiresInSeconds: 60, token: prefixedToken,
-      payload: { game_uid: '42', source: 'skland' } },
-  ]
-  assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.read).id, 6)
+  pats.value = ['all', 'gama-data.read', 'gama-data.write', 'arknights-data.read,arknights-data.write']
+    .map((scope) => ({ scope, expiresInSeconds: 60, token: prefixedToken,
+      payload: { game_uid: '42', source: 'skland' } }))
+  assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.read), undefined)
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.write), undefined)
 
   activeSource.value = 'third_party'
@@ -147,6 +148,28 @@ test('game data page selects new game scopes and inherited scopes for the active
       payload: { game_uid: '12345_1', source: 'manual' } },
   ]
   assert.equal(gameData.findActiveGameDataToken(gameData.gameDataTokenScopes.read).id, 8)
+})
+
+test('PAT loading and failed reads block issuance until a successful retry', async () => {
+  const patStatus = { value: 'ready' }
+  let attempt = 0
+  const page = loadPageLogic('GameDataView', ['loadPats', 'generateGameDataToken'], {
+    patStatus, pats: { value: [] }, getTclToken: () => 'mock',
+    listPats: async () => {
+      if (++attempt === 1) throw new Error('offline')
+      return { data: attempt === 2 ? null : [] }
+    },
+  })
+  const request = page.loadPats()
+  assert.equal(patStatus.value, 'loading')
+  await page.generateGameDataToken('read')
+  await request
+  assert.equal(patStatus.value, 'error')
+  await page.generateGameDataToken('write')
+  await page.loadPats()
+  assert.equal(patStatus.value, 'error')
+  await page.loadPats()
+  assert.equal(patStatus.value, 'ready')
 })
 
 test('PAT account matching separates games and exact Endfield servers', () => {

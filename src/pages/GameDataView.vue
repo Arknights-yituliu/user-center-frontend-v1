@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
+import GameDataHeader from '../components/GameDataHeader.vue'
 import { createMessage } from '../utils/message'
 import {
   createAkProfile,
@@ -19,6 +19,7 @@ import OperatorRosterTable from '../components/OperatorRosterTable.vue'
 import {
   buildManualUploadPayload,
   buildRosterRows,
+  editRosterField,
   getRosterRarity,
   type EditableField,
   type RosterRow,
@@ -30,8 +31,11 @@ import {
   loadOperatorStaticData,
   type OperatorStaticData,
 } from '../utils/operator-table'
-import { copyText } from '../utils/copy-text'
-import { maskTokenMiddle } from '../utils/token-display'
+import GameArchiveLogin from '../components/GameArchiveLogin.vue'
+import GameArchiveCard from '../components/GameArchiveCard.vue'
+import GameArchiveTokens from '../components/GameArchiveTokens.vue'
+import { formatDateTime } from '../utils/archive-time'
+import '../assets/css/game-archives.css'
 import type { AkDataSource } from '../types/skland-import'
 import sklandIcon from '../assets/skland.webp'
 
@@ -40,15 +44,21 @@ import sklandIcon from '../assets/skland.webp'
  *
  * 独立于「通用数据维护」页的酸橙云链路：只面对 TCL 的 /user/ak-accounts 接口，
  * 用森空岛的三种凭证来源拉取账号数据，选定账号后上传到当前登录用户。
- * 干员数据分页展示，手动修改先保留为本地草稿，点击上传后批量保存修改过的条目到个人手动版。
+ * 干员数据分页展示，手动修改先保留为本地草稿，点击上传后批量保存修改过的条目到当前档案。
  */
 
 /** 每页展示的干员行数，保持单页渲染量可控。 */
-const PAGE_SIZE = 50
+const pageSize = ref(50)
+const tableStart = ref<HTMLElement>()
+const manualToolbar = ref<HTMLElement>()
 const ACCOUNT_NOTE_MAX_LENGTH = 255
+const loggedIn = Boolean(getTclToken())
+const expandedFilters = ref(false)
 
 const accounts = ref<AkAccountVO[]>([])
 const isLoadingAccounts = ref(false)
+const accountsLoaded = ref(false)
+const accountGrid = ref<HTMLElement | null>(null)
 
 /** 当前查看干员数据的账号 uid，空串表示未选择 */
 const activeAkUid = ref('')
@@ -62,12 +72,11 @@ const deleteAccountDialog = computed({
 })
 const isDeletingProfile = ref(false)
 const isCreatingProfile = ref(false)
-const isEditingAccountNote = ref(false)
+const detailsOpen = ref(false)
 const isSavingAccountNote = ref(false)
 const accountNoteDraft = ref('')
-const importMethodMenuRef = ref<HTMLElement | null>(null)
-const isImportMethodMenuOpen = ref(false)
 const pats = ref<PatVO[]>([])
+const patStatus = ref<'loading' | 'ready' | 'error'>('loading')
 const gameDataTokenScopes = {
   read: 'arknights-data.read',
   write: 'arknights-data.write',
@@ -78,11 +87,12 @@ const operators = ref<AkOperatorVO[]>([])
 const isLoadingOperators = ref(false)
 const sourceLoadError = ref(false)
 
-const keyword = ref('')
+const keyword = ref<string | null>('')
 const currentPage = ref(1)
 
 /** 干员静态表（名称 / 星级 / 职业），异步加载，缺失时按 charId 降级展示 */
 const operatorStatic = ref<OperatorStaticData>(EMPTY_OPERATOR_STATIC_DATA)
+const loadingCatalog = ref(true)
 
 /** 手动修改默认关闭；未上传的修改只保留在当前编辑状态。 */
 const isManualEditing = ref(false)
@@ -94,32 +104,47 @@ const activeAccount = computed(() =>
       account.akUid === activeAkUid.value && account.source === activeSource.value,
   ),
 )
-const activeAccountRemark = computed(() => activeAccount.value?.note ?? '')
 const activeReadToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.read))
 const activeWriteToken = computed(() => findActiveGameDataToken(gameDataTokenScopes.write))
+const sklandUpdate = computed(() => ({
+  path: '/gamedata-import',
+  query: {
+    sklandGame: 'arknights', sklandAkUid: activeAkUid.value, sklandAkSource: activeSource.value,
+    sklandNickname: activeAccount.value?.nickName || undefined,
+    sklandServerName: activeAccount.value?.channelName || undefined,
+  },
+}))
+const jsonUpdate = computed(() => ({
+  path: '/gamedata-import',
+  query: { tab: 'json', targetGame: 'arknights', source: activeSource.value, akUid: activeAkUid.value },
+}))
 const currentDrafts = computed(() => editingDrafts.value[sourceKey.value] || {})
 const dirtyCount = computed(() => Object.keys(currentDrafts.value).length)
 const isSavingManual = ref(false)
-const canStartManualEditing = computed(
-  () =>
-    Boolean(getTclUid()) &&
-    activeSource.value !== 'skland' &&
-    Object.keys(operatorStatic.value.operators).length > 0 &&
-    !isLoadingAccounts.value &&
-    !isLoadingOperators.value &&
-    !sourceLoadError.value &&
-    !isSavingManual.value,
-)
+const editDisabledReason = computed(() => {
+  if (!getTclUid()) return '未获取到账号信息，请重新登录'
+  if (isSavingManual.value) return '正在保存修改'
+  if (isLoadingAccounts.value || isLoadingOperators.value) return '正在读取档案数据'
+  if (!activeAccount.value) return '请选择游戏档案'
+  if (sourceLoadError.value) return '请先重试读取干员数据'
+  if (loadingCatalog.value) return '正在加载干员图鉴'
+  if (!Object.keys(operatorStatic.value.operators).length) return '干员图鉴加载失败，请刷新页面'
+  return ''
+})
+const canStartManualEditing = computed(() => !editDisabledReason.value)
 const canEditOperators = computed(() => isManualEditing.value && canStartManualEditing.value)
 
 /** 可选星级筛选项 */
 const rarityOptions = [1, 2, 3, 4, 5, 6]
 const ownedOptions: Array<0 | 1> = [1, 0]
-const yearOptions = Array.from({ length: 8 }, (_, index) => 2019 + index)
+const yearOptions = computed(() => {
+  const years = Object.values(operatorStatic.value.operators).map((entry) => entry.releaseYear)
+  return [...new Set(years.filter((year): year is number => year !== undefined))].sort((a, b) => a - b)
+})
 const rarityFilter = ref<Array<number | 'all'>>(['all', ...rarityOptions])
 const ownedFilter = ref<Array<0 | 1 | 'all'>>(['all', ...ownedOptions])
 const professionFilter = ref<string[]>(['all'])
-const yearFilter = ref<Array<number | 'all'>>(['all', ...yearOptions])
+const yearFilter = ref<Array<number | 'all'>>(['all'])
 const professionOptions = computed(() => [
   ...Object.entries(operatorStatic.value.professionLabels).map(([value, title]) => ({
     title,
@@ -184,7 +209,7 @@ const ownedToggleValues = computed(() => filterToggleValues(ownedFilter.value, o
 const professionToggleValues = computed(() =>
   filterToggleValues(professionFilter.value, professionFilterValues.value),
 )
-const yearToggleValues = computed(() => filterToggleValues(yearFilter.value, yearOptions))
+const yearToggleValues = computed(() => filterToggleValues(yearFilter.value, yearOptions.value))
 
 function updateRarityFilter(value: unknown): void {
   rarityFilter.value = normalizeFilterSelection(value, rarityOptions, rarityFilter.value)
@@ -203,35 +228,37 @@ function updateProfessionFilter(value: unknown): void {
 }
 
 function updateYearFilter(value: unknown): void {
-  yearFilter.value = normalizeFilterSelection(value, yearOptions, yearFilter.value)
+  yearFilter.value = normalizeFilterSelection(value, yearOptions.value, yearFilter.value)
 }
 
 function resetRosterFilters(): void {
+  expandedFilters.value = false
   keyword.value = ''
   rarityFilter.value = allFilterValues(rarityOptions)
   ownedFilter.value = allFilterValues(ownedOptions)
   professionFilter.value = ['all']
-  yearFilter.value = allFilterValues(yearOptions)
+  yearFilter.value = ['all']
 }
 
-/** 补齐完整图鉴，并叠加当前来源的本地草稿；上传从此集合提取修改条目。 */
-const rosterRows = computed(() =>
-  (!activeAkUid.value && !isManualEditing.value) || sourceLoadError.value
+const originalRows = computed(() =>
+  !activeAkUid.value || sourceLoadError.value
     ? []
-    : buildRosterRows(
-        operators.value,
-        operatorStatic.value,
-        currentDrafts.value,
-        activeSource.value !== 'skland',
-      ),
+    : buildRosterRows(operators.value, operatorStatic.value, {}, activeSource.value !== 'skland'),
+)
+const rosterRows = computed(() =>
+  originalRows.value.map((row) => currentDrafts.value[row.id] ?? row),
 )
 const operatorTotal = computed(() => rosterRows.value.length)
 const recruitedCount = computed(() => rosterRows.value.filter((row) => row.owned === 1).length)
+const emptyRecruitment = computed(() =>
+  !isManualEditing.value && !isLoadingOperators.value && !sourceLoadError.value &&
+  !loadingCatalog.value && operatorTotal.value > 0 && recruitedCount.value === 0,
+)
 
-/** 关键字、星级、招募状态、职业和实装年份同时匹配，招募状态包含本地草稿的修改。 */
+/** 按原始招募状态筛选，避免正在编辑的干员离开当前列表。 */
 const filteredOperators = computed(() => {
-  const text = keyword.value.trim().toLowerCase()
-  return rosterRows.value.filter((operator) => {
+  const text = (keyword.value ?? '').trim().toLowerCase()
+  return originalRows.value.filter((operator) => {
     if (
       !rarityFilter.value.includes('all') &&
       !rarityFilter.value.includes(getRosterRarity(operator, operatorStatic.value))
@@ -258,13 +285,13 @@ const filteredOperators = computed(() => {
 
 /** 总页数（至少一页） */
 const totalPages = computed(() =>
-  Math.max(1, Math.ceil(filteredOperators.value.length / PAGE_SIZE)),
+  Math.max(1, Math.ceil(filteredOperators.value.length / pageSize.value)),
 )
 
 /** 当前页要渲染的干员行 */
 const pageOperators = computed(() => {
-  const start = (currentPage.value - 1) * PAGE_SIZE
-  return filteredOperators.value.slice(start, start + PAGE_SIZE)
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredOperators.value.slice(start, start + pageSize.value).map((row) => currentDrafts.value[row.id] ?? row)
 })
 
 // 筛选条件变化后回到第一页，同时避免停留在超出范围的页码
@@ -276,19 +303,6 @@ watch(totalPages, (value) => {
   if (currentPage.value > value) currentPage.value = value
 })
 
-/**
- * 格式化接口返回的时间字符串
- * @param value ISO-8601 时间
- * @returns yyyy-MM-dd HH:mm，解析失败时原样返回
- */
-function formatDateTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value || '-'
-  const pad = (input: number): string => String(input).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`
-}
 
 function accountKey(account: Pick<AkAccountVO, 'akUid' | 'source'>): string {
   return `${account.source}:${account.akUid}`
@@ -303,14 +317,6 @@ function accountChannelName(account: Pick<AkAccountVO, 'channelName'>): string {
   return account.channelName?.trim() || ''
 }
 
-function toggleImportMethodMenu(): void {
-  isImportMethodMenuOpen.value = !isImportMethodMenuOpen.value
-}
-
-function closeImportMethodMenu(): void {
-  isImportMethodMenuOpen.value = false
-}
-
 function nextManualProfileUid(ownerUid: string, existingAccounts: AkAccountVO[]): string | null {
   const usedUids = new Set(existingAccounts.map((account) => account.akUid))
   for (let suffix = 0; suffix <= 9; suffix += 1) {
@@ -321,7 +327,6 @@ function nextManualProfileUid(ownerUid: string, existingAccounts: AkAccountVO[])
 }
 
 async function createManualProfile(): Promise<void> {
-  closeImportMethodMenu()
   const ownerUid = getTclUid()
   if (!getTclToken() || !ownerUid) {
     createMessage({ text: '请先登录酸橙云账号', type: 'error' })
@@ -365,7 +370,7 @@ async function submitDeleteProfile(): Promise<void> {
       operators.value = []
       isManualEditing.value = false
       sourceLoadError.value = false
-      cancelAccountNoteEdit()
+      detailsOpen.value = false
     }
     deleteAccountDialog.value = false
     createMessage({ text: `已删除游戏档案 ${akUid}`, type: 'success' })
@@ -377,24 +382,14 @@ async function submitDeleteProfile(): Promise<void> {
   }
 }
 
-function handleImportMethodDocumentClick(event: MouseEvent): void {
-  const target = event.target
-  if (!(target instanceof Node)) return
-  if (!importMethodMenuRef.value?.contains(target)) closeImportMethodMenu()
-}
-
-function handleImportMethodDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') closeImportMethodMenu()
-}
-
-function startAccountNoteEdit(): void {
-  accountNoteDraft.value = activeAccountRemark.value
-  isEditingAccountNote.value = true
+function openAccountDetails(account: AkAccountVO): void {
+  accountNoteDraft.value = account.note ?? ''
+  detailsOpen.value = true
 }
 
 async function confirmAccountNoteEdit(): Promise<void> {
   const account = activeAccount.value
-  if (!account || !isEditingAccountNote.value || isSavingAccountNote.value) return
+  if (!account || isSavingAccountNote.value) return
   const key = accountKey(account)
   isSavingAccountNote.value = true
   try {
@@ -402,18 +397,13 @@ async function confirmAccountNoteEdit(): Promise<void> {
     accounts.value = accounts.value.map((item) =>
       accountKey(item) === key ? { ...item, note: data.note } : item,
     )
-    if (sourceKey.value === key) cancelAccountNoteEdit()
+    detailsOpen.value = false
     createMessage({ text: '档案备注已保存', type: 'success' })
   } catch {
     // 请求层展示错误，保留草稿以便重试。
   } finally {
     isSavingAccountNote.value = false
   }
-}
-
-function cancelAccountNoteEdit(): void {
-  isEditingAccountNote.value = false
-  accountNoteDraft.value = ''
 }
 
 function discardManualEdits(): void {
@@ -432,14 +422,14 @@ function cancelManualEditing(): void {
 }
 
 /**
- * 按 /projects 页面的规则匹配当前账号的有效 Token
+ * 快捷复制只接受明日方舟专属单项权限，避免把更高权限的令牌标为只读或只写。
  *
  * PAT 在签发时就绑定了游戏账号（`payload.game_uid`），只读取绑定到当前账号的令牌；
  * 无法匹配账号的旧 Token 不再作为兼容数据展示。
  */
 function findActiveGameDataToken(scopeCode: string): PatVO | undefined {
   const usable = pats.value.filter(
-    (record) => record.expiresInSeconds > 0 && coversGameDataScope(record.scope, scopeCode),
+    (record) => record.expiresInSeconds > 0 && record.scope.trim() === scopeCode,
   )
   return usable.find((record) => {
     if ((record.payload?.game_uid || '').trim() !== activeAkUid.value) return false
@@ -449,29 +439,6 @@ function findActiveGameDataToken(scopeCode: string): PatVO | undefined {
   })
 }
 
-function coversGameDataScope(recordScope: string, scopeCode: string): boolean {
-  const scopes = recordScope
-    .split(',')
-    .map((scope) => scope.trim())
-    .filter(Boolean)
-  const parentScope = scopeCode.replace(/^arknights-data\.(read|write)$/, 'gama-data.$1')
-  return scopes.includes(scopeCode) || scopes.includes(parentScope) || scopes.includes('all')
-}
-
-/** 与 /projects 页面保持一致，只展示 Token 首尾，复制时使用完整值。 */
-function maskedGameDataToken(record?: PatVO): string {
-  return maskTokenMiddle(record?.token || '')
-}
-
-async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
-  if (!record) return
-  try {
-    await copyText(record.token)
-  } catch {
-    return
-  }
-}
-
 function gameDataTokenName(scope: 'read' | 'write'): string {
   const label = scope === 'read' ? '读token' : '写token'
   const name = `明日方舟-${activeAkUid.value}-${label}`
@@ -479,7 +446,7 @@ function gameDataTokenName(scope: 'read' | 'write'): string {
 }
 
 async function generateGameDataToken(scope: 'read' | 'write'): Promise<void> {
-  if (!activeAkUid.value || generatingGameDataToken.value) return
+  if (patStatus.value !== 'ready' || !activeAkUid.value || generatingGameDataToken.value) return
   generatingGameDataToken.value = scope
   try {
     await issuePat({
@@ -498,17 +465,21 @@ async function generateGameDataToken(scope: 'read' | 'write'): Promise<void> {
   }
 }
 
-/** 读取 /projects 页面管理的 PAT，不在本页生成或吊销 Token。 */
 async function loadPats(): Promise<void> {
+  patStatus.value = 'loading'
   if (!getTclToken()) {
     pats.value = []
+    patStatus.value = 'error'
     return
   }
   try {
     const response = await listPats()
-    pats.value = response.data || []
+    if (!Array.isArray(response.data)) throw new Error('Token 列表格式错误')
+    pats.value = response.data
+    patStatus.value = 'ready'
   } catch {
     pats.value = []
+    patStatus.value = 'error'
   }
 }
 
@@ -518,9 +489,17 @@ async function loadPats(): Promise<void> {
  */
 async function loadAccounts(createdProfileUid?: string): Promise<void> {
   isLoadingAccounts.value = true
+  accountsLoaded.value = false
   try {
     const response = await listAkAccounts()
-    accounts.value = response.data || []
+    if (!Array.isArray(response.data)) return
+    accounts.value = response.data
+    accountsLoaded.value = true
+    if (!accounts.value.length) {
+      activeAkUid.value = ''
+      operators.value = []
+      return
+    }
     if (createdProfileUid) {
       const profile = accounts.value.find(
         (account) => account.akUid === createdProfileUid && account.source !== 'skland',
@@ -545,6 +524,13 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
     // 业务错误已由 tclRequest 统一提示
   } finally {
     isLoadingAccounts.value = false
+    await nextTick()
+    const grid = accountGrid.value
+    const selected = grid?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (grid && selected && grid.scrollWidth > grid.clientWidth) {
+      // 只滚动档案行，避免页面跳到顶端。
+      grid.scrollLeft += selected.getBoundingClientRect().left - grid.getBoundingClientRect().left
+    }
   }
 }
 
@@ -555,16 +541,18 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
 async function viewAccount(akUid: string, source: AkDataSource): Promise<void> {
   if (isSavingManual.value) return
   discardManualEdits()
-  isEditingAccountNote.value = false
-  accountNoteDraft.value = ''
   activeAkUid.value = akUid
   activeSource.value = source
   resetRosterFilters()
   currentPage.value = 1
+  await readOperators()
+}
+
+async function readOperators(): Promise<void> {
   isLoadingOperators.value = true
   sourceLoadError.value = false
   try {
-    const response = await getAkOperators(akUid, source)
+    const response = await getAkOperators(activeAkUid.value, activeSource.value)
     operators.value = response.data?.items || []
   } catch {
     operators.value = []
@@ -578,11 +566,13 @@ async function viewAccount(akUid: string, source: AkDataSource): Promise<void> {
 function updateOperatorField(row: RosterRow, field: EditableField, value: number): void {
   if (!canEditOperators.value) return
   if (field === 'owned' && value !== 0 && value !== 1) return
-  const next: RosterRow = { ...row, [field]: value, dirty: true }
-  editingDrafts.value = {
-    ...editingDrafts.value,
-    [sourceKey.value]: { ...currentDrafts.value, [row.id]: next },
-  }
+  const base = originalRows.value.find((item) => item.id === row.id)
+  if (!base) return
+  const next = editRosterField(base, currentDrafts.value[row.id] ?? base, field, value)
+  const drafts = { ...currentDrafts.value }
+  if (next.dirty) drafts[row.id] = next
+  else delete drafts[row.id]
+  editingDrafts.value[sourceKey.value] = drafts
 }
 
 /** 明确点击按钮后，将全部分页中修改过的干员一次性保存到当前游戏档案。 */
@@ -602,11 +592,11 @@ async function uploadManualOperators(): Promise<void> {
   const key = sourceKey.value
   isSavingManual.value = true
   try {
-    await saveAkOperators({
-      source,
-      subaccountInfo: { subaccountUid: targetUid },
-      operators: payload,
-    })
+    await saveAkOperators(
+      source === 'skland'
+        ? { source, playerInfo: { akUid: targetUid }, operators: payload }
+        : { source, subaccountInfo: { subaccountUid: targetUid }, operators: payload },
+    )
     const drafts = { ...editingDrafts.value }
     delete drafts[key]
     editingDrafts.value = drafts
@@ -614,16 +604,7 @@ async function uploadManualOperators(): Promise<void> {
     operators.value = []
     isManualEditing.value = false
     createMessage({ text: `已上传 ${payload.length} 名干员的修改`, type: 'success' })
-    isLoadingOperators.value = true
-    try {
-      const response = await getAkOperators(targetUid, source)
-      operators.value = response.data?.items || []
-      sourceLoadError.value = false
-    } catch {
-      sourceLoadError.value = true
-    } finally {
-      isLoadingOperators.value = false
-    }
+    await readOperators()
     await loadAccounts()
   } catch {
     // 上传失败保留草稿，用户可直接重试。
@@ -632,295 +613,149 @@ async function uploadManualOperators(): Promise<void> {
   }
 }
 
-/** 切换到上一页 */
-function goPrevPage(): void {
-  if (currentPage.value > 1) currentPage.value -= 1
+function undoOperator(id: string): void {
+  if (canEditOperators.value) delete currentDrafts.value[id]
 }
 
-/** 切换到下一页 */
-function goNextPage(): void {
-  if (currentPage.value < totalPages.value) currentPage.value += 1
+async function goToPage(page: number): Promise<void> {
+  currentPage.value = page
+  await nextTick()
+  const top = tableStart.value?.getBoundingClientRect().top
+  const offset = 72 + (isManualEditing.value ? manualToolbar.value?.offsetHeight ?? 0 : 0)
+  if (top !== undefined && top < offset) window.scrollBy(0, top - offset)
 }
 
-void loadAccounts()
-void loadPats()
+if (loggedIn) {
+  void loadAccounts()
+  void loadPats()
 
 // 干员静态表（名称 / 星级 / 职业）异步补全，失败时不影响表格本身的展示
-void loadOperatorStaticData().then((data) => {
-  operatorStatic.value = data
-})
-onMounted(() => {
-  document.addEventListener('click', handleImportMethodDocumentClick)
-  document.addEventListener('keydown', handleImportMethodDocumentKeydown)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleImportMethodDocumentClick)
-  document.removeEventListener('keydown', handleImportMethodDocumentKeydown)
-})
+  void loadOperatorStaticData()
+  .then((data) => { operatorStatic.value = data })
+  .catch(() => { operatorStatic.value = EMPTY_OPERATOR_STATIC_DATA })
+  .finally(() => { loadingCatalog.value = false })
+}
 </script>
 
 <template>
   <main class="common-data-page">
-    <SecondaryPageHeader
-      title-id="game-data-title"
-      kicker="GAME DATA"
-      title-a="游戏数据·明日方舟"
-      description="把森空岛上的《明日方舟》账号数据导入到你的酸橙云账号，集中查看与更新。"
-    >
-      <template #visual>
-        <div class="common-data-header-texture" aria-hidden="true">
-          <span class="common-data-pattern-stack common-data-pattern-stack-back"></span>
-          <span class="common-data-pattern-stack common-data-pattern-stack-middle"></span>
-          <span class="common-data-pattern-stack common-data-pattern-stack-front"></span>
-          <span class="common-data-pattern-rule common-data-pattern-rule-top"></span>
-          <span class="common-data-pattern-rule common-data-pattern-rule-middle"></span>
-          <span class="common-data-pattern-rule common-data-pattern-rule-bottom"></span>
-          <span class="common-data-pattern-marker common-data-pattern-marker-blue"></span>
-          <span class="common-data-pattern-marker common-data-pattern-marker-pink"></span>
-          <span class="common-data-pattern-marker common-data-pattern-marker-green"></span>
-          <span class="common-data-pattern-scan"></span>
-        </div>
-      </template>
-    </SecondaryPageHeader>
+    <GameDataHeader game="arknights" title-id="game-data-title" />
 
-    <section class="operator-editor-section" aria-labelledby="game-data-accounts-title">
+    <GameArchiveLogin v-if="!loggedIn" />
+    <section v-else class="operator-editor-section" aria-labelledby="game-data-accounts-title">
       <div class="operator-section-heading">
-        <div>
-          <p class="operator-section-label">01 / ACCOUNTS</p>
-          <h2 id="game-data-accounts-title">游戏档案</h2>
-        </div>
-        <div class="operator-editor-summary">
-          <span>共</span>
-          <strong>{{ accounts.length }}</strong>
-          <small>份干员档案</small>
-        </div>
+        <h2 id="game-data-accounts-title">游戏档案</h2>
+        <span v-if="accountsLoaded && !isLoadingAccounts" class="operator-editor-summary">{{ accounts.length }} 份</span>
       </div>
 
       <div v-if="isLoadingAccounts" class="operator-editor-shell">
-        <div class="operator-editor-empty">
-          <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
-          <h3>正在读取游戏档案。</h3>
-          <p>正在向酸橙云查询你已经绑定的游戏档案。</p>
+        <div class="operator-editor-empty" role="status">
+          <v-progress-circular indeterminate color="primary" size="24" />
+          <span>正在读取游戏档案…</span>
         </div>
       </div>
 
-      <div v-else class="operator-account-grid">
-        <button
-          v-for="account in accounts"
-          :key="`${account.source}:${account.akUid}`"
-          class="operator-account-card"
-          :class="{
-            'operator-account-card-active':
-              account.akUid === activeAkUid && account.source === activeSource,
-          }"
-          type="button"
-          :disabled="isSavingManual || isLoadingOperators"
-          @click="viewAccount(account.akUid, account.source)"
-        >
-          <span class="operator-account-card-title-row">
-            <span class="operator-account-card-title">{{ accountDisplayName(account) }}</span>
-            <img
-              v-if="(account.source || 'skland') === 'skland'"
-              class="operator-account-source-icon"
-              :src="sklandIcon"
-              alt="森空岛来源"
-            />
-            <span v-if="accountChannelName(account)" class="operator-account-channel-badge">
-              {{ accountChannelName(account) }}
-            </span>
-          </span>
-          <span v-if="account.note" class="operator-account-card-subtitle">
-            {{ account.note }}
-          </span>
-          <span class="operator-account-card-meta">
-            <small>游戏 UID</small>
-            <strong>{{ account.akUid }}</strong>
-          </span>
-          <span class="operator-account-card-meta">
-            <small>创建时间</small>
-            <strong>{{ formatDateTime(account.createTime) }}</strong>
-          </span>
-          <span class="operator-account-card-meta">
-            <small>上次更新时间</small>
-            <strong>{{ formatDateTime(account.updateTime) }}</strong>
-          </span>
+      <div v-else-if="!accountsLoaded" class="operator-editor-empty operator-editor-shell" role="alert">
+        游戏档案读取失败
+        <button class="operator-import-button" type="button" @click="loadAccounts()">重试</button>
+      </div>
+      <div v-else-if="!accounts.length" class="operator-first-import">
+        <RouterLink class="operator-import-button" to="/gamedata-import">
+          <img :src="sklandIcon" alt="" width="18" height="18" />森空岛导入
+        </RouterLink>
+        <RouterLink class="operator-import-button" to="/gamedata-import?tab=json">
+          <v-icon icon="mdi-code-braces" size="18" />JSON 导入
+        </RouterLink>
+        <button class="operator-import-button" type="button" :disabled="isCreatingProfile" @click="createManualProfile">
+          <v-icon icon="mdi-plus" size="18" />{{ isCreatingProfile ? '创建中…' : '手动创建档案' }}
         </button>
-        <div ref="importMethodMenuRef" class="operator-account-add-wrap">
-          <button
-            class="operator-account-card operator-account-card-add"
-            type="button"
-            aria-label="添加新的游戏档案"
-            :aria-expanded="isImportMethodMenuOpen"
-            aria-controls="operator-account-import-menu"
-            @click.stop="toggleImportMethodMenu"
-          >
-            <span class="operator-account-card-add-symbol" aria-hidden="true">+</span>
-          </button>
-          <div
-            v-if="isImportMethodMenuOpen"
-            id="operator-account-import-menu"
-            class="operator-account-import-menu"
-            role="menu"
-          >
-            <p class="operator-account-import-menu-title">添加游戏档案</p>
-            <RouterLink
-              class="operator-account-import-option"
-              role="menuitem"
-              to="/gamedata-import"
-              @click="closeImportMethodMenu"
-            >
-              通过森空岛导入
-            </RouterLink>
-            <RouterLink
-              class="operator-account-import-option"
-              role="menuitem"
-              to="/gamedata-import?tab=json"
-              @click="closeImportMethodMenu"
-            >
-              通过json导入
-            </RouterLink>
+      </div>
+      <div v-else ref="accountGrid" class="operator-account-grid">
+        <GameArchiveCard
+          v-for="account in accounts"
+          :key="accountKey(account)"
+          :selected="accountKey(account) === sourceKey"
+          :uid="account.akUid"
+          :title-text="accountDisplayName(account)"
+          :skland="(account.source || 'skland') === 'skland'"
+          :server="accountChannelName(account)"
+          :note="account.note"
+          :updated="account.updateTime"
+          :disabled="isSavingManual || isLoadingOperators"
+          @click="accountKey(account) !== sourceKey && viewAccount(account.akUid, account.source)"
+        />
+        <v-menu location="bottom start" :offset="8" :min-width="0">
+          <template #activator="{ props }">
             <button
-              class="operator-account-import-option"
+              v-bind="props"
+              class="operator-account-card operator-account-card-add"
               type="button"
-              role="menuitem"
-              :disabled="isSavingManual || isLoadingOperators || isCreatingProfile"
-              @click="createManualProfile"
+              aria-label="添加游戏档案"
             >
-              手动创建游戏档案
+              <v-icon icon="mdi-plus" size="34" />
             </button>
+          </template>
+          <div class="operator-account-import-menu" role="menu">
+              <p class="operator-account-import-menu-title">添加游戏档案</p>
+              <RouterLink
+                class="operator-account-import-option"
+                role="menuitem"
+                to="/gamedata-import"
+              >
+                通过森空岛导入
+              </RouterLink>
+              <RouterLink
+                class="operator-account-import-option"
+                role="menuitem"
+                to="/gamedata-import?tab=json"
+              >
+                通过 JSON 导入
+              </RouterLink>
+              <button
+                class="operator-account-import-option"
+                type="button"
+                role="menuitem"
+                :disabled="isSavingManual || isLoadingOperators || isCreatingProfile"
+                @click="createManualProfile"
+              >
+                手动创建游戏档案
+              </button>
           </div>
-        </div>
+        </v-menu>
       </div>
 
-      <div v-if="activeAkUid" class="operator-account-action-bar" aria-label="档案操作">
-        <div class="operator-account-action-group">
-          <div class="operator-account-token-action">
-            <div class="operator-account-token-heading">
-              <span>只读 Token</span>
-              <button
-                v-if="activeReadToken"
-                class="operator-account-copy-button"
-                type="button"
-                aria-label="复制只读 Token"
-                @click="copyGameDataToken(activeReadToken)"
-              >
-                <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
-              </button>
-              <button
-                v-else
-                class="operator-account-action"
-                type="button"
-                :disabled="generatingGameDataToken === 'read'"
-                @click="generateGameDataToken('read')"
-              >
-                尚未生成token，点击生成
-              </button>
-            </div>
-            <code v-if="activeReadToken">{{ maskedGameDataToken(activeReadToken) }}</code>
-          </div>
-          <div class="operator-account-token-action">
-            <div class="operator-account-token-heading">
-              <span>只写 Token</span>
-              <button
-                v-if="activeWriteToken"
-                class="operator-account-copy-button"
-                type="button"
-                aria-label="复制只写 Token"
-                @click="copyGameDataToken(activeWriteToken)"
-              >
-                <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
-              </button>
-              <button
-                v-else
-                class="operator-account-action"
-                type="button"
-                :disabled="generatingGameDataToken === 'write'"
-                @click="generateGameDataToken('write')"
-              >
-                尚未生成token，点击生成
-              </button>
-            </div>
-            <code v-if="activeWriteToken">{{ maskedGameDataToken(activeWriteToken) }}</code>
-          </div>
-          <RouterLink class="operator-account-action operator-account-action-link" to="/projects">
-            前往授权管理设置 Token
-          </RouterLink>
-        </div>
+      <div v-if="activeAccount && accountsLoaded && !isLoadingAccounts" class="operator-account-action-bar" aria-label="档案操作">
+        <GameArchiveTokens
+          :pat-status="patStatus"
+          :active-read-token="activeReadToken"
+          :active-write-token="activeWriteToken"
+          :generating-game-data-token="generatingGameDataToken"
+          @generate="generateGameDataToken"
+          @retry="loadPats"
+        />
         <div class="operator-account-action-group operator-account-action-group-stacked">
           <div class="operator-account-action-row">
             <span class="operator-account-action-label">更新数据</span>
             <div class="operator-account-action-options">
-              <RouterLink
-                class="operator-account-action operator-account-action-link"
-                :to="{
-                  path: '/gamedata-import',
-                  query: {
-                    sklandGame: 'arknights',
-                    sklandAkUid: activeAkUid,
-                    sklandAkSource: activeSource,
-                    sklandNickname: activeAccount?.nickName || undefined,
-                    sklandServerName: activeAccount?.channelName || undefined,
-                  },
-                }"
-              >
-                通过森空岛更新
+              <RouterLink class="operator-import-button" :to="sklandUpdate">
+                <img :src="sklandIcon" alt="" width="18" height="18" />森空岛更新
               </RouterLink>
-              <RouterLink
-                class="operator-account-action operator-account-action-link"
-                :to="{
-                  path: '/gamedata-import',
-                  query: {
-                    tab: 'json',
-                    targetGame: 'arknights',
-                    source: activeSource,
-                    akUid: activeAkUid,
-                  },
-                }"
-              >
-                通过上传 JSON 更新
+              <RouterLink class="operator-import-button" :to="jsonUpdate">
+                <v-icon icon="mdi-code-braces" size="18" />JSON 更新
               </RouterLink>
             </div>
           </div>
-          <div class="operator-account-action-row">
+          <div v-if="activeAccount" class="operator-account-action-row">
             <span class="operator-account-action-label">档案备注</span>
-            <div v-if="!isEditingAccountNote" class="operator-account-action-options">
-              <span class="operator-account-note-value" :title="activeAccountRemark">
-                {{ activeAccountRemark }}
-              </span>
+            <div class="operator-account-action-options">
+              <span v-if="activeAccount.note" class="operator-note-text">{{ activeAccount.note }}</span>
               <button
-                class="operator-account-action"
+                class="operator-account-action operator-account-action-link"
                 type="button"
-                :disabled="isSavingAccountNote"
-                @click="startAccountNoteEdit"
+                @click="openAccountDetails(activeAccount)"
               >
-                编辑
-              </button>
-            </div>
-            <div v-else class="operator-account-action-options operator-account-note-editor">
-              <input
-                v-model="accountNoteDraft"
-                class="operator-account-note-input"
-                type="text"
-                :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
-                :disabled="isSavingAccountNote"
-                aria-label="档案备注"
-              />
-              <button
-                class="operator-account-action"
-                type="button"
-                :disabled="isSavingAccountNote"
-                @click="confirmAccountNoteEdit"
-              >
-                {{ isSavingAccountNote ? '保存中…' : '确认' }}
-              </button>
-              <button
-                class="operator-account-action"
-                type="button"
-                :disabled="isSavingAccountNote"
-                @click="cancelAccountNoteEdit"
-              >
-                取消
+                <v-icon icon="mdi-pencil-outline" size="15" />
+                {{ activeAccount.note ? '编辑备注' : '添加备注' }}
               </button>
             </div>
           </div>
@@ -939,6 +774,38 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </section>
+
+    <v-dialog v-model="detailsOpen" :persistent="isSavingAccountNote" max-width="440">
+      <v-card v-if="activeAccount" rounded="4">
+        <v-card-title>编辑档案备注</v-card-title>
+        <form @submit.prevent="confirmAccountNoteEdit">
+          <v-card-text>
+            <strong>{{ accountDisplayName(activeAccount) }}</strong>
+            <p v-if="activeAccount.nickName?.trim()">游戏 UID：{{ activeAccount.akUid }}</p>
+            <p>创建时间：{{ formatDateTime(activeAccount.createTime) }}</p>
+            <v-text-field
+              v-model="accountNoteDraft"
+              class="mt-4"
+              label="档案备注"
+              variant="outlined"
+              density="compact"
+              :maxlength="ACCOUNT_NOTE_MAX_LENGTH"
+              :disabled="isSavingAccountNote"
+              hide-details
+            />
+          </v-card-text>
+          <v-card-actions>
+            <v-btn type="button" :disabled="isSavingAccountNote" @click="detailsOpen = false">取消</v-btn>
+            <v-btn
+              type="submit"
+              color="primary"
+              :loading="isSavingAccountNote"
+              :disabled="accountNoteDraft === (activeAccount.note ?? '') || isSavingAccountNote"
+            >保存备注</v-btn>
+          </v-card-actions>
+        </form>
+      </v-card>
+    </v-dialog>
 
     <v-dialog v-model="deleteAccountDialog" :persistent="isDeletingProfile" max-width="460">
       <v-card rounded="4">
@@ -969,80 +836,95 @@ onBeforeUnmount(() => {
       </v-card>
     </v-dialog>
 
-    <section class="operator-editor-section" aria-labelledby="game-data-roster-title">
+    <section v-if="accountsLoaded && !isLoadingAccounts && accounts.length" class="operator-editor-section" aria-labelledby="game-data-roster-title">
       <div class="operator-section-heading">
-        <div>
-          <p class="operator-section-label">02 / OPERATORS</p>
-          <h2 id="game-data-roster-title">干员数据</h2>
-        </div>
-        <div v-if="accounts.length" class="operator-editor-summary">
-          <span>已招募</span>
-          <strong>{{ recruitedCount }}</strong>
-          <small>/ {{ operatorTotal }} 名干员</small>
-        </div>
+        <h2 id="game-data-roster-title">干员数据</h2>
+        <span v-if="!isLoadingOperators && !sourceLoadError && !loadingCatalog" class="operator-editor-summary">
+          {{ emptyRecruitment ? '尚无已招募干员' : `已招募 ${recruitedCount} / ${operatorTotal}` }}
+        </span>
       </div>
 
-      <div v-if="isLoadingAccounts" class="operator-editor-shell">
-        <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
-        <p>正在读取游戏档案。</p>
-      </div>
-
-      <div v-else-if="!accounts.length" class="operator-editor-shell">
-        <p>导入干员后，你的干员会显示在此处</p>
-      </div>
-
-      <template v-else>
         <div class="operator-roster-layout">
-          <div class="operator-roster-controls operator-editor-shell">
-            <div class="operator-manual-toolbar">
-              <div class="operator-manual-account">
-                <span class="operator-manual-account-item">
-                  <small>游戏 UID</small>
-                  <strong>{{ activeAkUid }}</strong>
+          <div ref="manualToolbar" class="operator-manual-toolbar operator-editor-shell" :class="{ 'is-editing': isManualEditing }">
+            <div class="operator-manual-account">
+              <div v-if="activeAccount" class="operator-manual-identity">
+                <strong v-if="activeAccount.nickName?.trim()">{{ activeAccount.nickName }}</strong>
+                <img
+                  v-if="(activeAccount.source || 'skland') === 'skland'"
+                  class="operator-account-source-icon"
+                  :src="sklandIcon"
+                  alt="森空岛来源"
+                  title="森空岛"
+                />
+                <span v-if="accountChannelName(activeAccount)" class="operator-account-channel-badge">
+                  {{ accountChannelName(activeAccount) }}
                 </span>
-                <span v-if="activeAccount?.nickName?.trim()" class="operator-manual-account-item">
-                  <small>账号昵称</small>
-                  <strong>{{ activeAccount.nickName }}</strong>
+                <span v-if="activeAccount.note" class="operator-manual-note" :title="activeAccount.note">
+                  {{ activeAccount.note }}
                 </span>
               </div>
-              <div class="operator-manual-actions">
-                <template v-if="isManualEditing">
-                  <span class="operator-manual-status" aria-live="polite">
-                    修改了 {{ dirtyCount }} 个干员的数据
-                  </span>
-                  <button
-                    class="operator-manual-button operator-manual-button--accent"
-                    type="button"
-                    :disabled="!canEditOperators || !dirtyCount"
-                    @click="uploadManualOperators"
-                  >
-                    <v-icon
-                      :icon="isSavingManual ? 'mdi-loading' : 'mdi-cloud-upload-outline'"
-                      size="16"
-                    ></v-icon>
-                    {{ isSavingManual ? '上传中…' : '保存并上传' }}
-                  </button>
-                  <button
-                    class="operator-manual-button operator-manual-button--neutral"
-                    type="button"
-                    :disabled="isSavingManual"
-                    @click="cancelManualEditing"
-                  >
-                    取消修改
-                  </button>
-                </template>
+              <span class="operator-manual-uid">UID {{ activeAkUid }}</span>
+            </div>
+            <div class="operator-manual-actions">
+              <template v-if="emptyRecruitment">
+                <RouterLink class="operator-import-button" :to="sklandUpdate">
+                  <img :src="sklandIcon" width="18" height="18" alt="" />森空岛更新
+                </RouterLink>
+                <RouterLink class="operator-import-button" :to="jsonUpdate">
+                  <v-icon icon="mdi-code-braces" size="18" />JSON 更新
+                </RouterLink>
+              </template>
+              <template v-if="isManualEditing">
+                <span class="operator-manual-status" aria-live="polite">
+                  已修改 {{ dirtyCount }} 名干员
+                </span>
                 <button
-                  v-else
                   class="operator-manual-button operator-manual-button--accent"
                   type="button"
-                  :disabled="!canStartManualEditing"
-                  @click="startManualEditing"
+                  :disabled="!canEditOperators || !dirtyCount"
+                  @click="uploadManualOperators"
                 >
-                  手动编辑模式
+                  <v-icon
+                    :icon="isSavingManual ? 'mdi-loading' : 'mdi-cloud-upload-outline'"
+                    size="16"
+                  ></v-icon>
+                  {{ isSavingManual ? '上传中…' : '保存并上传' }}
                 </button>
-              </div>
+                <button
+                  class="operator-manual-button operator-manual-button--neutral"
+                  type="button"
+                  :disabled="isSavingManual"
+                  @click="cancelManualEditing"
+                >
+                  取消修改
+                </button>
+              </template>
+              <small v-if="!isManualEditing && editDisabledReason" id="edit-disabled-reason" role="status">
+                {{ editDisabledReason }}
+              </small>
+              <button
+                v-if="!isManualEditing"
+                class="operator-manual-button operator-manual-button--accent"
+                type="button"
+                :aria-describedby="editDisabledReason ? 'edit-disabled-reason' : undefined"
+                :disabled="!canStartManualEditing"
+                @click="startManualEditing"
+              >
+                手动修改数据
+              </button>
             </div>
-            <div class="operator-roster-filters" role="group" aria-label="干员筛选">
+          </div>
+          <div class="operator-roster-controls operator-editor-shell">
+            <div class="portrait-filter-heading">
+              <span>横屏可查看完整筛选项</span>
+              <button type="button" class="operator-account-action operator-account-action-link"
+                :aria-expanded="expandedFilters" @click="expandedFilters = !expandedFilters">
+                {{ expandedFilters ? '收起' : '职业与年份' }}
+                <span v-if="!expandedFilters && (!professionFilter.includes('all') || !yearFilter.includes('all'))">已筛选</span>
+                <v-icon :icon="expandedFilters ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="16" />
+              </button>
+            </div>
+            <div class="operator-roster-filters" :class="{ expanded: expandedFilters }" role="group" aria-label="干员筛选">
               <fieldset class="operator-filter-group">
                 <v-btn-toggle
                   :model-value="rarityToggleValues"
@@ -1086,7 +968,7 @@ onBeforeUnmount(() => {
                   </v-btn>
                 </v-btn-toggle>
               </fieldset>
-              <fieldset class="operator-filter-group">
+              <fieldset class="operator-filter-group additional-filter">
                 <v-btn-toggle
                   :model-value="professionToggleValues"
                   class="operator-filter-toggle"
@@ -1110,7 +992,7 @@ onBeforeUnmount(() => {
                   </v-btn>
                 </v-btn-toggle>
               </fieldset>
-              <fieldset class="operator-filter-group">
+              <fieldset v-if="yearOptions.length" class="operator-filter-group additional-filter">
                 <v-btn-toggle
                   :model-value="yearToggleValues"
                   class="operator-filter-toggle"
@@ -1145,9 +1027,12 @@ onBeforeUnmount(() => {
               :disabled="!activeAkUid && !isManualEditing"
               hide-details
             ></v-text-field>
+            <span v-if="!isLoadingOperators && !sourceLoadError && !loadingCatalog && operatorTotal" class="match-count" aria-live="polite">
+              匹配 {{ filteredOperators.length }} 名
+            </span>
           </div>
 
-          <div class="operator-roster-data operator-editor-shell">
+          <div ref="tableStart" class="operator-roster-data operator-editor-shell">
             <div v-if="isLoadingOperators" class="operator-editor-empty">
               <v-progress-circular indeterminate color="primary" size="30"></v-progress-circular>
               <h3>正在读取干员数据。</h3>
@@ -1155,716 +1040,61 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-else-if="sourceLoadError" class="operator-editor-empty">
-              <h3>干员数据读取失败。</h3>
+              <h3>干员数据读取失败</h3>
+              <button type="button" class="operator-import-button" @click="readOperators">重试</button>
             </div>
 
             <div v-else-if="!filteredOperators.length" class="operator-editor-empty">
               <v-icon icon="mdi-filter-off-outline" size="30"></v-icon>
-              <h3>{{ operatorTotal ? '没有匹配的干员。' : '该游戏档案还没有干员数据。' }}</h3>
-              <p v-if="operatorTotal">调整搜索关键词或筛选条件后再试。</p>
+              <h3>{{ operatorTotal ? '没有匹配的干员' : loadingCatalog ? '正在加载干员图鉴…' : '干员图鉴加载失败' }}</h3>
             </div>
 
             <template v-else>
               <OperatorRosterTable
                 :rows="pageOperators"
+                :editing-toolbar="isManualEditing ? manualToolbar : undefined"
+                :mixed-ownership="ownedFilter.includes('all') && pageOperators.some(row => row.owned)"
                 :operator-static="operatorStatic"
                 :editable="canEditOperators"
                 @edit="updateOperatorField"
+                @undo="undoOperator"
               />
 
               <div class="operator-roster-pagination">
-                <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
+                <span>共 {{ filteredOperators.length }} 名</span>
+                <select v-model.number="pageSize" aria-label="每页人数" @change="goToPage(1)">
+                  <option v-for="size in [20, 50, 100]" :key="size" :value="size">每页 {{ size }} 名</option>
+                </select>
+                <div class="page-navigation">
                 <button
                   class="operator-editor-secondary"
                   type="button"
                   :disabled="currentPage <= 1"
-                  @click="goPrevPage"
+                  @click="goToPage(currentPage - 1)"
                 >
                   上一页
                 </button>
+                <select v-model.number="currentPage" aria-label="跳转页码" @change="goToPage(currentPage)">
+                  <option v-for="page in totalPages" :key="page" :value="page">{{ page }} / {{ totalPages }} 页</option>
+                </select>
                 <button
                   class="operator-editor-secondary"
                   type="button"
                   :disabled="currentPage >= totalPages"
-                  @click="goNextPage"
+                  @click="goToPage(currentPage + 1)"
                 >
                   下一页
                 </button>
+                </div>
               </div>
             </template>
           </div>
         </div>
-      </template>
-
     </section>
-
-    <footer class="common-data-footer">
-      <span>酸橙云 · 让工具数据跟着用户走</span>
-      <RouterLink to="/projects">
-        查看工具授权
-        <v-icon icon="mdi-arrow-top-right" size="16"></v-icon>
-      </RouterLink>
-    </footer>
   </main>
 </template>
 
 <style scoped>
-.common-data-page {
-  width: min(1120px, calc(100% - 64px));
-  margin: 0 auto;
-  padding: 30px 0 76px;
-}
-
-.operator-editor-primary:focus-visible,
-.operator-editor-secondary:focus-visible,
-.operator-manual-button:focus-visible,
-.operator-account-card:focus-visible,
-.operator-editor-empty button:focus-visible {
-  outline: 3px solid var(--site-warm);
-  outline-offset: 3px;
-}
-
-.operator-section-label {
-  margin: 0;
-  color: var(--site-accent);
-  font-size: 12px;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-}
-
-/* ---- 页头纹理（与通用数据维护页保持同一套几何图案）---- */
-.common-data-header-texture {
-  --pattern-blue: rgb(25 118 197 / 0.32);
-  --pattern-blue-soft: rgb(25 118 197 / 0.08);
-  --pattern-pink: rgb(239 120 168 / 0.58);
-  --pattern-green: rgb(54 191 200 / 0.58);
-  position: absolute;
-  z-index: 0;
-  inset: 0 0 0 auto;
-  width: 100%;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.common-data-header-texture::before {
-  position: absolute;
-  inset: 14% 0 10% 8%;
-  background:
-    linear-gradient(
-      90deg,
-      transparent 0 12%,
-      var(--pattern-blue-soft) 12% 12.3%,
-      transparent 12.3% 100%
-    ),
-    linear-gradient(
-      0deg,
-      transparent 0 18%,
-      var(--pattern-blue-soft) 18% 18.5%,
-      transparent 18.5% 100%
-    );
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 30%, #000 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 30%, #000 100%);
-  content: '';
-}
-
-.common-data-header-texture::after {
-  position: absolute;
-  top: 15%;
-  bottom: 12%;
-  left: 10%;
-  width: 1px;
-  background: var(--pattern-pink);
-  content: '';
-  animation: common-data-pattern-scan 8s ease-in-out infinite;
-  opacity: 0;
-}
-
-.common-data-pattern-stack {
-  position: absolute;
-  width: 72%;
-  height: 31%;
-  border: 1px solid var(--pattern-blue);
-  background: rgb(255 253 246 / 0.15);
-  transform: skewY(-7deg);
-}
-
-.common-data-pattern-stack::before {
-  position: absolute;
-  top: 28%;
-  left: 12%;
-  width: 48%;
-  height: 1px;
-  background: var(--pattern-blue);
-  box-shadow:
-    0 17px 0 var(--pattern-blue-soft),
-    0 34px 0 var(--pattern-blue-soft);
-  content: '';
-}
-
-.common-data-pattern-stack::after {
-  position: absolute;
-  top: 22%;
-  right: 12%;
-  width: 16px;
-  height: 16px;
-  border: 1px solid currentColor;
-  color: var(--pattern-blue);
-  content: '';
-}
-
-.common-data-pattern-stack-back {
-  top: 12%;
-  right: 0;
-  opacity: 0.5;
-}
-
-.common-data-pattern-stack-middle {
-  top: 27%;
-  right: 10%;
-  border-color: var(--pattern-pink);
-  color: var(--pattern-pink);
-  opacity: 0.72;
-}
-
-.common-data-pattern-stack-middle::before {
-  background: var(--pattern-pink);
-  box-shadow:
-    0 17px 0 rgb(239 120 168 / 0.16),
-    0 34px 0 rgb(239 120 168 / 0.16);
-}
-
-.common-data-pattern-stack-front {
-  top: 42%;
-  right: 20%;
-  border-color: var(--pattern-green);
-  color: var(--pattern-green);
-  opacity: 0.9;
-}
-
-.common-data-pattern-stack-front::before {
-  background: var(--pattern-green);
-  box-shadow:
-    0 17px 0 rgb(54 191 200 / 0.16),
-    0 34px 0 rgb(54 191 200 / 0.16);
-}
-
-.common-data-pattern-rule {
-  position: absolute;
-  height: 1px;
-  background: var(--pattern-blue);
-}
-
-.common-data-pattern-rule-top {
-  top: 24%;
-  left: 3%;
-  width: 26%;
-}
-
-.common-data-pattern-rule-middle {
-  top: 56%;
-  left: 0;
-  width: 22%;
-  background: var(--pattern-pink);
-}
-
-.common-data-pattern-rule-bottom {
-  right: 0;
-  bottom: 15%;
-  width: 34%;
-  background: var(--pattern-green);
-}
-
-.common-data-pattern-marker {
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  border: 1px solid currentColor;
-  background: var(--site-surface);
-  color: var(--pattern-blue);
-  animation: common-data-pattern-pulse 6s ease-in-out infinite;
-}
-
-.common-data-pattern-marker-blue {
-  top: 22%;
-  left: 7%;
-}
-
-.common-data-pattern-marker-pink {
-  top: 55%;
-  left: 21%;
-  color: var(--pattern-pink);
-  animation-delay: -1s;
-}
-
-.common-data-pattern-marker-green {
-  right: 11%;
-  bottom: 14%;
-  color: var(--pattern-green);
-  animation-delay: -2s;
-}
-
-.common-data-pattern-scan {
-  position: absolute;
-  top: 13%;
-  bottom: 10%;
-  left: 14%;
-  width: 2px;
-  background: var(--pattern-pink);
-  opacity: 0;
-  animation: common-data-pattern-scan 8s ease-in-out infinite;
-}
-
-@keyframes common-data-pattern-scan {
-  0%,
-  12% {
-    left: 14%;
-    opacity: 0;
-  }
-
-  28%,
-  72% {
-    opacity: 0.24;
-  }
-
-  88%,
-  100% {
-    left: 88%;
-    opacity: 0;
-  }
-}
-
-@keyframes common-data-pattern-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-    transform: scale(1);
-  }
-
-  48% {
-    box-shadow: 0 0 0 3px rgb(25 118 197 / 0.1);
-    transform: scale(1.06);
-  }
-
-  62% {
-    box-shadow: 0 0 0 0 transparent;
-    transform: scale(1);
-  }
-}
-
-/* ---- 区块标题 ---- */
-.operator-section-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 28px;
-}
-
-.operator-section-heading h2 {
-  margin: 8px 0 0;
-  color: var(--site-ink);
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.operator-section-heading p:last-child {
-  max-width: 560px;
-  margin: 10px 0 0;
-  color: var(--site-muted);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.operator-editor-section {
-  padding-top: 48px;
-}
-
-/* ---- 计数 ---- */
-.operator-editor-summary {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 8px 0 4px;
-  color: var(--site-muted);
-}
-
-.operator-editor-summary span,
-.operator-editor-summary small {
-  font-size: 11px;
-}
-
-.operator-editor-summary strong {
-  color: var(--site-accent);
-  font-size: 40px;
-  font-weight: 750;
-  line-height: 1;
-}
-
-/* ---- 已绑定账号卡片 ---- */
-.operator-account-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 12px;
-  padding-top: 16px;
-}
-
-.operator-account-card {
-  display: grid;
-  row-gap: 6px;
-  min-height: 120px;
-  padding: 14px 16px 16px;
-  border: 1px solid var(--site-line);
-  border-top: 5px solid var(--site-accent);
-  border-radius: 8px;
-  background: var(--site-surface);
-  cursor: pointer;
-  text-align: left;
-}
-
-.operator-account-card:hover {
-  border-color: var(--site-accent);
-}
-
-.operator-account-card-active {
-  border-top-color: var(--site-pink);
-  background: var(--site-accent-soft);
-}
-
-.operator-account-card-add {
-  place-items: center;
-  border: 1px dashed var(--site-line);
-  background: transparent;
-  color: var(--site-accent);
-  cursor: pointer;
-}
-
-.operator-account-card-add:hover {
-  border-color: var(--site-accent);
-  background: var(--site-accent-soft);
-}
-
-.operator-account-add-wrap {
-  position: relative;
-  min-width: 0;
-}
-
-.operator-account-add-wrap .operator-account-card-add {
-  width: 100%;
-  height: 100%;
-}
-
-.operator-account-import-menu {
-  position: absolute;
-  z-index: 10;
-  top: calc(100% + 10px);
-  left: 0;
-  display: grid;
-  width: min(260px, calc(100vw - 32px));
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--site-line);
-  border-radius: 8px;
-  background: var(--site-surface);
-  box-shadow: 0 12px 24px rgb(0 0 0 / 0.12);
-}
-
-.operator-account-import-menu-title {
-  margin: 0 0 4px;
-  color: var(--site-ink);
-  font-size: 13px;
-  font-weight: 750;
-}
-
-.operator-account-import-option {
-  display: flex;
-  min-height: 36px;
-  align-items: center;
-  padding: 8px 10px;
-  border: 1px solid var(--site-line);
-  border-radius: 4px;
-  color: var(--site-ink);
-  font-size: 12px;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.operator-account-import-option:hover,
-.operator-account-import-option:focus-visible {
-  border-color: var(--site-accent);
-  background: var(--site-accent-soft);
-  color: var(--site-ink);
-}
-
-.operator-account-import-option:focus-visible {
-  outline: 3px solid var(--site-warm);
-  outline-offset: -3px;
-}
-
-.operator-account-card-add-symbol {
-  font-size: 34px;
-  font-weight: 400;
-  line-height: 1;
-}
-
-.operator-account-card-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  min-width: 0;
-}
-
-.operator-account-card-title {
-  overflow-wrap: anywhere;
-  color: var(--site-ink);
-  font-size: 20px;
-  font-weight: 750;
-}
-
-.operator-account-source-icon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  object-fit: contain;
-}
-
-.operator-account-channel-badge {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 2px 7px;
-  border: 1px solid var(--site-line);
-  border-radius: 4px;
-  background: var(--site-accent-soft);
-  color: var(--site-accent);
-  font-size: 10px;
-  font-weight: 750;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.operator-account-card-subtitle {
-  overflow-wrap: anywhere;
-  color: var(--site-muted);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.25;
-}
-
-.operator-account-card-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--site-muted);
-  font-size: 11px;
-  line-height: 1.2;
-}
-
-.operator-account-card-meta strong {
-  color: var(--site-ink);
-  font-size: 11px;
-  font-weight: 750;
-}
-
-.operator-account-action-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  margin-top: 14px;
-  border: 1px solid var(--site-line);
-  border-radius: 8px;
-  background: rgb(234 247 247 / 0.5);
-  overflow: hidden;
-}
-
-.operator-account-action-group {
-  display: grid;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 20px;
-  min-width: 0;
-  padding: 14px 18px;
-}
-
-.operator-account-action-group + .operator-account-action-group {
-  border-left: 1px solid var(--site-line);
-}
-
-.operator-account-action-group-stacked {
-  display: grid;
-  align-items: stretch;
-  gap: 0;
-}
-
-.operator-account-action-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-width: 0;
-  min-height: 42px;
-}
-
-.operator-account-action-label {
-  flex: 0 0 auto;
-  color: var(--site-muted);
-  font-size: 12px;
-  font-weight: 750;
-}
-
-.operator-account-action-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px 16px;
-  min-width: 0;
-}
-
-.operator-account-note-value {
-  max-width: 180px;
-  overflow: hidden;
-  color: var(--site-ink);
-  font-size: 12px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.operator-account-note-editor {
-  flex: 1 1 auto;
-}
-
-.operator-account-note-input {
-  min-width: 0;
-  width: min(180px, 100%);
-  padding: 5px 8px;
-  border: 1px solid var(--site-line);
-  border-radius: 3px;
-  color: var(--site-ink);
-  background: var(--site-surface);
-  font: inherit;
-  font-size: 12px;
-  outline: none;
-}
-
-.operator-account-note-input:focus {
-  border-color: var(--site-accent);
-}
-
-.operator-account-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 2px 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--site-ink);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 750;
-  white-space: nowrap;
-  text-align: left;
-  text-decoration: none;
-}
-
-.operator-account-action:not(:disabled):hover {
-  color: var(--site-accent);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-.operator-account-action:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.operator-account-action:focus-visible {
-  outline: 2px solid var(--site-accent);
-  outline-offset: 4px;
-}
-
-.operator-account-token-action {
-  display: grid;
-  grid-template-rows: 18px 10px;
-  row-gap: 0;
-  height: 28px;
-  min-height: 28px;
-  color: var(--site-ink);
-  font-size: 12px;
-  font-weight: 750;
-  min-width: 0;
-}
-
-.operator-account-token-heading {
-  display: flex;
-  min-width: 0;
-  height: 18px;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.operator-account-token-action code {
-  display: block;
-  overflow: hidden;
-  min-width: 0;
-  color: var(--site-muted);
-  font-family: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.operator-account-copy-button {
-  display: grid;
-  width: 18px;
-  height: 18px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: currentColor;
-  cursor: pointer;
-}
-
-.operator-account-token-heading .operator-account-action {
-  min-height: 18px;
-  height: 18px;
-  min-width: 0;
-  overflow: hidden;
-  padding: 0;
-  font-size: 11px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-}
-
-.operator-account-copy-button:hover {
-  color: var(--site-accent);
-}
-
-.operator-account-copy-button:focus-visible {
-  outline: 2px solid var(--site-accent);
-  outline-offset: 2px;
-}
-
-.operator-account-action-link {
-  color: var(--site-accent);
-}
-
-.operator-account-action-danger {
-  color: #b8324c;
-}
-
-.operator-account-action-danger:not(:disabled):hover {
-  color: #b8324c;
-}
-
 .operator-delete-target {
   display: block;
   color: var(--site-ink);
@@ -1883,16 +1113,10 @@ onBeforeUnmount(() => {
 }
 
 /* ---- 编辑区外壳与工具条 ---- */
-.operator-editor-shell {
-  margin-top: 22px;
-  border: 1px solid var(--site-line);
-  background: var(--site-surface);
-}
-
 .operator-roster-layout {
   display: grid;
-  gap: 16px;
-  margin-top: 18px;
+  gap: 12px;
+  margin-top: 12px;
 }
 
 .operator-roster-layout > .operator-editor-shell {
@@ -1911,38 +1135,42 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 16px;
   padding: 16px 22px;
-  border-bottom: 1px solid var(--site-line);
+  margin-bottom: -13px;
+}
+
+.operator-manual-toolbar.is-editing {
+  position: sticky;
+  top: 60px;
+  z-index: 10;
+  box-shadow: 0 3px 8px rgb(23 58 99 / 0.08);
 }
 
 .operator-manual-account {
-  display: flex;
   min-width: 0;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-}
-
-.operator-manual-account-item {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  gap: 6px;
-}
-
-.operator-manual-account-item small {
-  color: var(--site-muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.operator-manual-account-item strong {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--site-ink);
+  overflow-wrap: anywhere;
   font-size: 13px;
-  font-weight: 750;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--site-ink);
+}
+
+.operator-manual-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.operator-manual-uid {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.operator-manual-note {
+  color: var(--site-muted);
+  font-size: 12px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .operator-manual-status {
@@ -1957,6 +1185,11 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+#edit-disabled-reason {
+  color: var(--site-muted);
+  font-size: 12px;
 }
 
 .operator-manual-button {
@@ -2017,6 +1250,13 @@ onBeforeUnmount(() => {
   --v-field-padding-bottom: 4px;
 }
 
+.match-count {
+  margin-left: 14px;
+  white-space: nowrap;
+  color: var(--site-muted);
+  font-size: 13px;
+}
+
 .operator-roster-search {
   display: flex;
   min-width: 0;
@@ -2056,11 +1296,11 @@ onBeforeUnmount(() => {
   height: 34px;
   min-width: 0;
   min-height: 34px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 0;
   background: transparent;
   color: var(--site-ink);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.2;
   box-shadow: none;
@@ -2084,7 +1324,7 @@ onBeforeUnmount(() => {
 }
 
 .operator-filter-toggle :deep(.operator-filter-button-active) {
-  background: var(--site-accent-soft);
+  background: color-mix(in srgb, var(--site-accent-soft) 55%, var(--site-surface));
   color: var(--site-accent);
 }
 
@@ -2095,97 +1335,46 @@ onBeforeUnmount(() => {
 
 .operator-roster-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   padding: 14px 22px 18px;
   color: var(--site-muted);
-  font-size: 11px;
-}
-
-.operator-roster-pagination span {
-  margin-right: 4px;
-}
-
-/* ---- 空态 ---- */
-.operator-editor-empty {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 60px 24px;
-  color: var(--site-muted);
-  text-align: center;
-}
-
-.operator-editor-empty .v-icon {
-  color: var(--site-accent);
-}
-
-.operator-editor-empty h3 {
-  color: var(--site-ink);
-  font-size: 22px;
-  font-weight: 700;
-}
-
-.operator-editor-empty p {
-  max-width: 420px;
-  margin: 0 0 10px;
   font-size: 13px;
 }
 
-/* ---- 页脚 ---- */
-.common-data-footer {
+.page-navigation {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding-top: 26px;
-  color: var(--site-muted);
-  font-size: 11px;
+  gap: 6px;
 }
 
-.common-data-footer a {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.operator-roster-pagination select {
+  appearance: auto;
+  min-height: 34px;
+  padding: 0 4px;
+  border: 1px solid var(--site-line);
+  border-radius: 4px;
   color: var(--site-ink);
-  font-weight: 750;
-}
-
-.common-data-footer a:hover {
-  color: var(--site-accent);
+  background: var(--site-surface);
+  cursor: pointer;
 }
 
 @media (max-width: 900px) {
-  .common-data-page {
-    width: min(100% - 48px, 700px);
-  }
-
-  .common-data-header-texture {
-    width: 100%;
-    opacity: 0.6;
-  }
-
   .operator-roster-filters {
     gap: 12px 16px;
   }
 
-  .operator-account-action-bar {
-    grid-template-columns: 1fr;
-  }
-
-  .operator-account-action-group + .operator-account-action-group {
-    border-top: 1px solid var(--site-line);
-    border-left: 0;
-  }
 }
 
 @media (max-width: 600px) {
+
   .operator-manual-toolbar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     align-items: flex-start;
-    gap: 12px;
-    padding: 14px 18px;
+    gap: 6px;
+    padding: 8px 10px;
   }
 
   .operator-manual-status {
@@ -2194,6 +1383,12 @@ onBeforeUnmount(() => {
 
   .operator-manual-actions {
     justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .is-editing .operator-manual-button {
+    padding-inline: 6px;
+    gap: 3px;
   }
 
   .operator-roster-search {
@@ -2208,61 +1403,68 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 560px) {
-  .common-data-page {
-    width: calc(100% - 32px);
-    padding-top: 24px;
-  }
-
-  .common-data-header-texture {
-    opacity: 0.46;
-  }
-
-  .operator-section-heading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .operator-section-heading h2 {
-    font-size: 28px;
-  }
-
-  .operator-account-action-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px 0;
-  }
-
-  .operator-account-action-options {
-    justify-content: flex-start;
-    width: 100%;
-  }
 
   .operator-roster-filters {
     padding: 14px 18px;
   }
 
-  .operator-editor-summary {
-    padding-top: 0;
-  }
-
   .operator-roster-pagination {
-    justify-content: flex-start;
-    flex-wrap: wrap;
+    justify-content: center;
+    padding-inline: 4px;
   }
 
-  .common-data-footer {
-    align-items: flex-start;
-    flex-direction: column;
+  .page-navigation .operator-editor-secondary {
+    padding-inline: 6px;
+    min-width: 0;
   }
+
+}
+.portrait-filter-heading {
+  display: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .common-data-header-texture::after,
-  .common-data-pattern-scan,
-  .common-data-pattern-marker {
-    animation: none;
+@media (orientation: portrait) and (max-width: 800px) {
+  .portrait-filter-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px 0;
+    color: var(--site-muted);
+    font-size: 12px;
+  }
+
+  .operator-roster-filters:not(.expanded) .additional-filter {
+    display: none;
+  }
+
+  .operator-roster-filters {
+    padding: 6px 10px 10px;
+    gap: 6px;
+  }
+
+  .operator-filter-group {
+    width: 100%;
+  }
+
+  .operator-filter-toggle {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    height: auto;
+    width: 100%;
+  }
+
+  .operator-filter-group:nth-child(2) .operator-filter-toggle {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .additional-filter .operator-filter-toggle {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .operator-filter-toggle :deep(.v-btn) {
+    font-size: 12px;
+    padding: 0;
   }
 }
 </style>
