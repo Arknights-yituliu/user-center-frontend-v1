@@ -76,6 +76,7 @@ const siteNavigation: NavigationItem[] = [
   { key: 'projects', to: '/projects', label: '工具列表', icon: 'mdi-view-grid-outline' },
   { to: '/user-guide', label: '用户指南', icon: 'mdi-book-open-variant-outline' },
   { to: '/developer', label: '开发者中心', icon: 'mdi-console-line' },
+  { to: '/console', label: '控制台', icon: 'mdi-view-dashboard-outline' },
   { to: '/about', label: '关于', icon: 'mdi-information-outline' },
 ]
 
@@ -135,6 +136,7 @@ function closeMobileNavigation(): void {
 <template>
   <v-app>
     <ClassicShell v-if="classicMode" />
+    <RouterView v-else-if="route.meta.console" />
     <div v-else class="site-shell" :class="{ 'site-shell-landing': isLanding }">
       <header v-if="!isLanding" class="site-header">
         <div class="header-inner">
@@ -515,6 +517,24 @@ a {
   background: transparent;
   color: var(--site-surface);
   cursor: pointer;
+}
+
+.console-entry {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 9px;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: 6px;
+  color: var(--site-surface);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.console-entry:hover {
+  background: rgb(255 255 255 / 0.15);
 }
 
 .login-link:hover {

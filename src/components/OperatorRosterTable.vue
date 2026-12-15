@@ -55,6 +55,7 @@ const emit = defineEmits<{
   edit: [row: RosterRow, field: EditableField, value: number]
   undo: [id: string]
 }>()
+defineSlots<{ 'operator-actions'?: (props: { operator: RosterRow }) => unknown }>()
 const skillFields = ['skill1', 'skill2', 'skill3'] as const
 const moduleSlots = ['X', 'Y', 'D', 'A', 'B'] as const
 
@@ -213,6 +214,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
               >
                 <v-icon icon="mdi-undo" size="18" />
               </button>
+              <slot name="operator-actions" :operator="operator" />
             </div>
           </td>
           <td :class="{ 'field-changed': operator.changedFields?.includes('owned') }">
@@ -433,7 +435,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
 }
 
 .operator-roster-table th {
-  background: rgb(234 247 247 / 0.5);
+  background: var(--roster-header-background, rgb(234 247 247 / 0.5));
   color: var(--site-muted);
   font-size: 12px;
   font-weight: 750;
@@ -441,7 +443,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
 }
 
 .operator-roster-table tbody tr:hover {
-  background: rgb(213 242 243 / 0.35);
+  background: var(--roster-row-hover, rgb(213 242 243 / 0.35));
 }
 
 .operator-roster-table tbody tr:last-child td {
@@ -681,7 +683,7 @@ function rankBadgeUrl(kind: 'skill' | 'mod', level: number): string {
     min-width: 0;
     min-height: 34px;
     padding: 6px 8px;
-    background: rgb(234 247 247 / 0.96);
+    background: var(--roster-header-background, rgb(234 247 247 / 0.96));
     box-shadow: 0 1px 0 var(--site-line);
     font-size: 12px;
     text-align: center;
