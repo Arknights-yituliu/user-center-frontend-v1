@@ -480,6 +480,34 @@ test('old responses or unavailable TTL keep the original hint', async () => {
   }
 })
 
+test('password change and permanent deletion clear only the matching formal session after success', async () => {
+  for (const action of ['password', 'delete']) {
+    const invoke = user => action === 'password' ? user.changePassword('old','newpass') : user.deleteAccount('123456')
+    const { user, api, calls } = setupOAuth()
+    if (action === 'delete') {
+      await user.sendDeleteAccountCode()
+      assert.equal(calls[0].url, '/user/account/send-delete-code')
+      assert.equal(calls[0].data, null)
+      assert.equal(calls[0].headers.Authorization, 'Bearer existing-session')
+    }
+    assert.equal(await invoke(user), true)
+    const last = calls.at(-1)
+    assert.equal(last.method, 'POST')
+    assert.equal(last.url, action === 'password' ? '/user/password' : '/user/account/delete')
+    assert.deepEqual({...last.data}, action === 'password' ? { oldPassword:'old', newPassword:'newpass' } : { code:'123456' })
+    assert.equal(api.getTclToken(), '')
+    assert.equal(api.getTclTmpToken(), 'existing-oauth-session')
+    const other = setupOAuth()
+    const pending = invoke(other.user)
+    other.api.setTclSession('changed', 43)
+    assert.equal(await pending, false)
+    assert.equal(other.api.getTclToken(), 'changed')
+    const rejected = setupOAuth(undefined, true, () => 10001)
+    await assert.rejects(invoke(rejected.user))
+    assert.equal(rejected.api.getTclToken(), 'existing-session')
+  }
+})
+
 test('login device management accepts only the new public identifiers and protects the current device', async () => {
   const current = { sessionId:'sid_' + 'a'.repeat(64), current:true,clientId:'web' }
   const other = { sessionId:'sid_' + 'b'.repeat(64), current:false,clientId:'other' }

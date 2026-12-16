@@ -376,3 +376,11 @@ export async function kickLoginDevice(device: LoginDevice) {
   }
   await tclRequest({ method: 'POST', url: `/user/sessions/${device.sessionId}/kick` })
 }
+
+export function sendDeleteAccountCode() {
+  return tclRequest({ method: 'POST', url: '/user/account/send-delete-code' })
+}
+
+export function deleteAccount(code: string) {
+  return finishAccountAction('/user/account/delete', { code })
+}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import AccountDeletionDialog from '../components/AccountDeletionDialog.vue'
 import AccountDevicesDialog from '../components/AccountDevicesDialog.vue'
 import AccountPasswordDialog from '../components/AccountPasswordDialog.vue'
 import AccountEmailDialog from '../components/AccountEmailDialog.vue'
@@ -18,6 +19,7 @@ const route = useRoute()
 const emailOpen = ref(false)
 const passwordOpen = ref(false)
 const devicesOpen = ref(false)
+const deletionOpen = ref(false)
 watch(
   () => route.query.dialog,
   (dialog) => {
@@ -285,7 +287,14 @@ onMounted(() => {
       >
     </template>
     <footer v-if="!pageLoading" class="account-actions">
-      <button v-if="profile" class="account-delete" type="button" @click="developing">
+      <AccountDeletionDialog
+        v-if="profile"
+        v-model="deletionOpen"
+        :email="profile.email"
+        :uid="profile.uid"
+        @bind="emailOpen = true"
+      />
+      <button v-if="profile" class="account-delete" type="button" @click="deletionOpen = true">
         <v-icon icon="mdi-account-remove-outline" size="17" />注销账号
       </button>
       <button
