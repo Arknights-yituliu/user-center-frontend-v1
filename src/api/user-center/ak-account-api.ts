@@ -224,17 +224,31 @@ export function getAkOperators(
 
 /** 创建或获取当前用户的个人存档，建档平台使用后端默认值 custom。 */
 export function createAkProfile(
-  subaccountUid: string,
+  subaccountUid?: string,
   note?: string,
   silent = false,
 ): Promise<TclResponse<AkProfileCreateResultVO>> {
   return tclRequest<AkProfileCreateResultVO>({
     method: 'POST',
     url: '/user/ak-accounts/profiles',
-    data: { subaccountUid, note },
+    data: { ...(subaccountUid !== undefined && { subaccountUid }), ...(note !== undefined && { note }) },
     silent,
     token: getTclToken(),
   })
+}
+
+/** 每次调用都会占用一个新位置。响应丢失时只刷新档案，不重发创建请求。 */
+export async function allocateAkProfile(refresh: () => Promise<void>): Promise<AkProfileCreateResultVO> {
+  try {
+    const { data } = await createAkProfile(undefined, undefined, true)
+    if (data?.subaccountUid?.trim() && data.source?.trim() && data.source !== 'skland') return data
+  } catch (error) {
+    const cause = error as { code?: number; msg?: string }
+    if (cause?.code === 10003) throw new Error('10 个档案位均已占用，请删除一个档案后再试。')
+    if (typeof cause?.code === 'number') throw new Error(cause.msg || '创建档案失败。')
+  }
+  await refresh().catch(() => undefined)
+  throw new Error('未能确认建档结果，请先核对档案列表，避免重复创建。')
 }
 
 /** 删除游戏档案及其中的干员数据。目标 UID 和来源取自账号列表。 */

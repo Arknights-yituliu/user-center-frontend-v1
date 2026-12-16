@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
+  allocateAkProfile,
   getAkOperators,
   listAkAccounts,
   saveAkOperators,
@@ -10,7 +11,7 @@ import {
 import { mergeMaaOperators, parseMaaOperBox } from '../../utils/maa-operbox'
 import { EMPTY_OPERATOR_STATIC_DATA, loadOperatorStaticData } from '../../utils/operator-table'
 import { toOperatorSaveItem } from '../../utils/operator-roster'
-import { akKey, akLabel, createConsoleProfile } from '../game'
+import { akKey, akLabel } from '../game'
 import { errorText, useAction, useLoad } from '../state'
 
 const route = useRoute()
@@ -20,7 +21,7 @@ const fileError = ref('')
 const choosingFile = ref(false)
 const { busy, error, notice, run } = useAction()
 const accounts = useLoad<AkAccountVO[]>([], async () => (await listAkAccounts()).data ?? [])
-const pendingArchive = ref<Awaited<ReturnType<typeof createConsoleProfile>>>()
+const pendingArchive = ref<Awaited<ReturnType<typeof allocateAkProfile>>>()
 const parsed = computed(() => {
   if (!content.value.trim()) return { rows: [], error: '' }
   try {
@@ -61,7 +62,7 @@ function upload(saveAs: boolean): void {
     if (!imported.length) throw new Error('请先导入包含已持有干员的 MAA JSON。')
     let archive = accounts.data.value.find((item) => akKey(item) === targetKey.value)
     if (saveAs) {
-      const created = pendingArchive.value ?? (await createConsoleProfile())
+      const created = pendingArchive.value ?? (await allocateAkProfile(accounts.load))
       pendingArchive.value = created
       archive = {
         akUid: created.subaccountUid,
@@ -85,7 +86,10 @@ function upload(saveAs: boolean): void {
         : { source: archive.source, subaccountInfo: { subaccountUid: archive.akUid }, operators },
     )
     pendingArchive.value = undefined
-    if (saveAs) await accounts.load()
+    if (saveAs) {
+      await accounts.load()
+      targetKey.value = akKey(archive)
+    }
     notice.value = `导入完成。新增 ${data?.createdCount ?? 0} 条，更新 ${data?.updatedCount ?? 0} 条。`
     if (merged.unmatched.length) notice.value += ` ${merged.unmatched.length} 项技能或模组未匹配。`
   })

@@ -8,14 +8,15 @@ import sklandIcon from '../assets/skland.webp'
 import SklandImportView from './SklandImportView.vue'
 import arknightsIcon from '../assets/ak.webp'
 import {
-  createAkProfile,
+  allocateAkProfile,
+  type AkProfileCreateResultVO,
   listAkAccounts,
   saveAkOperators,
   type AkAccountVO,
   type AkOperatorVO,
 } from '../api/user-center/ak-account-api'
 import { listEfAccounts, type EfAccount } from '../api/user-center/ef-account-api'
-import { getTclToken, getTclUid } from '../api/user-center/request'
+import { getTclToken } from '../api/user-center/request'
 import type { ArknightsImportTarget, ImportOutcome } from '../types/skland-import'
 import ImportResults from '../components/ImportResults.vue'
 import { parseMaaOperBox } from '../utils/maa-operbox'
@@ -49,14 +50,14 @@ const isReadingJsonFile = ref(false)
 const uploadMode = ref<UploadMode | null>(null)
 const isUploading = computed(() => uploadMode.value !== null)
 const previewRevision = ref(0)
-const pendingSaveAsUid = ref('')
+const pendingSaveAs = ref<AkProfileCreateResultVO>()
 const jsonResult = ref<ImportOutcome>()
 
 function restartJson() {
   jsonResult.value = undefined
   jsonContent.value = ''
   fileError.value = ''
-  pendingSaveAsUid.value = ''
+  pendingSaveAs.value = undefined
   selectedJsonKey.value = ''
   previewRevision.value++
 }
@@ -184,43 +185,16 @@ async function handleJsonFileChange(event: Event): Promise<void> {
 }
 
 async function prepareSaveAsProfile(): Promise<AkAccountVO> {
-  const uid = getTclUid()
-  if (!getTclToken() || !/^[1-9][0-9]*$/.test(uid)) {
-    throw new Error('请先登录酸橙云账号')
-  }
-
-  // 以最新账号列表为准，第三方个人存档也占用同一组数字后缀。
-  const { data: accounts } = await listAkAccounts(true)
-  if (!Array.isArray(accounts)) throw new Error('游戏档案加载失败')
-  akAccounts.value = accounts ?? []
-  const profiles = akAccounts.value.filter((account) => account.source !== 'skland')
-  const pending = profiles.find(
-    (account) => account.akUid === pendingSaveAsUid.value && account.akUid.startsWith(`${uid}_`),
-  )
-  if (pending) return pending
-  if (pendingSaveAsUid.value) throw new Error('暂未读取到新档案，请刷新后核对')
-
-  const used = new Set(profiles.map((profile) => profile.akUid))
-  const subaccountUid = Array.from({ length: 10 }, (_, suffix) => `${uid}_${suffix}`).find(
-    (candidate) => !used.has(candidate),
-  )
-  if (!subaccountUid) {
-    throw new Error('10 个档案位均已占用，请删除一个档案后再试')
-  }
-
-  const { data: created } = await createAkProfile(subaccountUid, undefined, true)
-  if (created.subaccountUid !== subaccountUid || created.source !== 'custom') {
-    throw new Error('该档案位已被占用，请重新创建')
-  }
-  pendingSaveAsUid.value = created.subaccountUid
-  const { data: refreshed } = await listAkAccounts(true)
-  akAccounts.value = refreshed ?? []
+  if (!getTclToken()) throw new Error('请先登录酸橙云账号')
+  // 上传失败后沿用已创建的档案，重试前再次按 UID 和来源核对。
+  const created = pendingSaveAs.value ?? await allocateAkProfile(loadCloudAccounts)
+  pendingSaveAs.value = created
+  const { data } = await listAkAccounts(true)
+  akAccounts.value = data ?? []
   const profile = akAccounts.value.find(
-    (account) => account.akUid === created.subaccountUid && account.source !== 'skland',
+    (account) => account.akUid === created.subaccountUid && account.source === created.source,
   )
-  if (!profile) {
-    throw new Error('暂未读取到新档案，请刷新后核对')
-  }
+  if (!profile) throw new Error('暂未读取到新档案，请刷新后核对')
   return profile
 }
 
@@ -243,7 +217,9 @@ async function uploadOperators(mode: UploadMode, rows: AkOperatorVO[]): Promise<
         : { source, subaccountInfo: { subaccountUid: akUid }, operators },
       true,
     )
-    if (source !== 'skland' && akUid === pendingSaveAsUid.value) pendingSaveAsUid.value = ''
+    if (pendingSaveAs.value?.subaccountUid === akUid && pendingSaveAs.value.source === source) {
+      pendingSaveAs.value = undefined
+    }
     if (mode === 'save-as') selectedJsonKey.value = `${source}:${akUid}`
     previewRevision.value += 1
     const { createdCount, updatedCount, unchangedCount } = data
@@ -258,7 +234,7 @@ async function uploadOperators(mode: UploadMode, rows: AkOperatorVO[]): Promise<
     }
   } catch (e) {
     const cause = e as { code?: string | number; msg?: string; message?: string } | null
-    const created = mode === 'save-as' && pendingSaveAsUid.value
+    const created = mode === 'save-as' && pendingSaveAs.value?.subaccountUid
     const message = cause?.msg || cause?.message || '请稍后再试'
     jsonResult.value = {
       game: 'arknights',

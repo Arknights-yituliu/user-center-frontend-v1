@@ -177,19 +177,33 @@ const uploadCode = ts.transpileModule(uploadFunctions.join('\n'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-function uploadFixture(accounts, { failFirstUpload = false } = {}) {
+function uploadFixture(accounts, { failFirstUpload = false, createError, allocated = "12345_7" } = {}) {
   const ref = (value) => ({ value })
   const calls = []
   const jsonResult = ref(undefined)
   const uploadMode = ref(null)
   const akAccounts = ref([])
   const selectedJsonKey = ref('third_party:12345_2')
-  const pendingSaveAsUid = ref('')
+  const pendingSaveAs = ref()
+  const { allocateAkProfile } = load('../api/user-center/ak-account-api', {
+    './request': {
+      getTclToken: () => 'session',
+      tclRequest: async (config) => {
+        calls.push(['create', { ...config.data }])
+        assert.equal(config.url, '/user/ak-accounts/profiles')
+        assert.equal(config.method, 'POST')
+        if (createError) throw createError
+        accounts.push({ akUid: allocated, source: 'custom' })
+        return { data: { subaccountUid: allocated, source: 'custom' } }
+      },
+    },
+  })
   const context = {
     getTclToken: () => 'session',
-    getTclUid: () => '12345',
+    allocateAkProfile,
+    loadCloudAccounts: async () => { calls.push(['refresh']) },
     akAccounts,
-    pendingSaveAsUid,
+    pendingSaveAs,
     selectedJsonKey,
     selectedAccount: ref({ target: { akUid: '12345_2', source: 'third_party' } }),
     cloudAccountsLoading: ref(false),
@@ -202,11 +216,6 @@ function uploadFixture(accounts, { failFirstUpload = false } = {}) {
       calls.push(['list'])
       return { data: [...accounts] }
     },
-    createAkProfile: async (subaccountUid) => {
-      calls.push(['create', subaccountUid])
-      accounts.push({ akUid: subaccountUid, source: 'custom' })
-      return { data: { subaccountUid, source: 'custom' } }
-    },
     saveAkOperators: async (payload) => {
       calls.push(['save', JSON.parse(JSON.stringify(payload)), akAccounts.value.map((account) => account.akUid)])
       if (failFirstUpload) {
@@ -217,54 +226,54 @@ function uploadFixture(accounts, { failFirstUpload = false } = {}) {
     },
   }
   const upload = vm.runInNewContext(uploadCode + '\nuploadOperators', context)
-  return { upload, calls, jsonResult, selectedJsonKey, pendingSaveAsUid, uploadMode }
+  return { upload, calls, jsonResult, selectedJsonKey, pendingSaveAs, uploadMode }
 }
 
 const uploadRows = [{ ...roster.defaultOperatorRecord(amiya, 5), owned: 1, level: 80 }]
 
-test('MAA save-as skips occupied suffixes and adds the created profile before upload', async () => {
+test('MAA save-as uses the server-assigned UID and adds the created profile before upload', async () => {
   const { upload, calls, selectedJsonKey } = uploadFixture([
     { akUid: '12345_1', source: 'custom' },
     { akUid: '12345_2', source: 'third_party' },
   ])
   await upload('save-as', uploadRows)
-  assert.deepEqual(calls.slice(0, 3), [['list'], ['create', '12345_0'], ['list']])
-  assert.deepEqual(calls[3], [
+  assert.deepEqual(calls.slice(0, 2), [['create', {}], ['list']])
+  assert.deepEqual(calls[2], [
     'save',
     {
       source: 'custom',
-      subaccountInfo: { subaccountUid: '12345_0' },
+      subaccountInfo: { subaccountUid: '12345_7' },
       operators: uploadRows.map(roster.toOperatorSaveItem).map((row) => ({ ...row })),
     },
-    ['12345_1', '12345_2', '12345_0'],
+    ['12345_1', '12345_2', '12345_7'],
   ])
-  assert.equal(selectedJsonKey.value, 'custom:12345_0')
+  assert.equal(selectedJsonKey.value, 'custom:12345_7')
 })
 
-test('MAA save-as issues no write if all ten slots are occupied', async () => {
+test('MAA save-as skips upload when the server reports all slots occupied', async () => {
   const accounts = Array.from({ length: 10 }, (_, suffix) => ({
     akUid: `12345_${suffix}`,
     source: 'third_party',
   }))
-  const { upload, calls, jsonResult } = uploadFixture(accounts)
+  const { upload, calls, jsonResult } = uploadFixture(accounts, {createError: {code: 10003}})
   await upload('save-as', uploadRows)
-  assert.deepEqual(calls, [['list']])
+  assert.deepEqual(calls, [['create', {}]])
   assert.match(jsonResult.value.error.message, /均已占用/)
 })
 
 test('MAA save-as reuses the new profile after a failed upload', async () => {
-  const { upload, calls, pendingSaveAsUid, selectedJsonKey, uploadMode, jsonResult } =
-    uploadFixture([{ akUid: '12345_0', source: 'custom' }], { failFirstUpload: true })
+  const { upload, calls, pendingSaveAs, selectedJsonKey, uploadMode, jsonResult } =
+    uploadFixture([{ akUid: '12345_0', source: 'custom' }], { failFirstUpload: true, allocated: '12345_1' })
   await upload('save-as', uploadRows)
-  assert.equal(pendingSaveAsUid.value, '12345_1')
+  assert.equal(pendingSaveAs.value.subaccountUid, '12345_1')
   assert.match(jsonResult.value.error.message, /12345_1 已创建/)
   assert.equal(uploadMode.value, null)
   await upload('save-as', uploadRows)
-  assert.deepEqual(calls.filter(([method]) => method === 'create'), [['create', '12345_1']])
+  assert.deepEqual(calls.filter(([method]) => method === 'create'), [['create', {}]])
   const saves = calls.filter(([method]) => method === 'save')
   assert.equal(saves.length, 2)
   assert.deepEqual(saves[0], saves[1])
-  assert.equal(pendingSaveAsUid.value, '')
+  assert.equal(pendingSaveAs.value, undefined)
   assert.equal(selectedJsonKey.value, 'custom:12345_1')
   assert.equal(jsonResult.value.ok, true)
   assert.equal(jsonResult.value.destination.akUid, '12345_1')
@@ -277,4 +286,11 @@ test('MAA overwrite writes directly to the selected profile', async () => {
   assert.equal(calls[0][0], 'save')
   assert.equal(calls[0][1].source, 'third_party')
   assert.deepEqual(calls[0][1].subaccountInfo, { subaccountUid: '12345_2' })
+})
+
+test('uncertain creation refreshes once without retrying or uploading to a guessed UID', async () => {
+  const { upload, calls, jsonResult } = uploadFixture([], { createError: { code: 'ECONNABORTED' } })
+  await upload('save-as', uploadRows)
+  assert.deepEqual(calls, [['create', {}], ['refresh']])
+  assert.match(jsonResult.value.error.message, /核对档案列表/)
 })

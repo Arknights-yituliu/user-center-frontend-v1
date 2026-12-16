@@ -4,7 +4,8 @@ import { RouterLink, useRoute } from 'vue-router'
 import GameDataHeader from '../components/GameDataHeader.vue'
 import { createMessage } from '../utils/message'
 import {
-  createAkProfile,
+  allocateAkProfile,
+  type AkProfileCreateResultVO,
   deleteAkProfile,
   getAkOperators,
   listAkAccounts,
@@ -319,38 +320,23 @@ function accountChannelName(account: Pick<AkAccountVO, 'channelName'>): string {
   return account.channelName?.trim() || ''
 }
 
-function nextManualProfileUid(ownerUid: string, existingAccounts: AkAccountVO[]): string | null {
-  const usedUids = new Set(existingAccounts.map((account) => account.akUid))
-  for (let suffix = 0; suffix <= 9; suffix += 1) {
-    const profileUid = `${ownerUid}_${suffix}`
-    if (profileUid.length <= 32 && !usedUids.has(profileUid)) return profileUid
-  }
-  return null
-}
-
 async function createManualProfile(): Promise<void> {
-  const ownerUid = getTclUid()
-  if (!getTclToken() || !ownerUid) {
+  if (!getTclToken()) {
     createMessage({ text: '请先登录酸橙云账号', type: 'error' })
     return
   }
   if (isCreatingProfile.value) return
   isCreatingProfile.value = true
   try {
-    const response = await listAkAccounts()
-    const latestAccounts = response.data || []
-    accounts.value = latestAccounts
-    const uid = nextManualProfileUid(ownerUid, latestAccounts)
-    if (!uid) {
-      createMessage({ text: '当前没有可用的手动档案标识，请联系管理员扩展创建规则', type: 'error' })
-      return
+    const created = await allocateAkProfile(loadAccounts)
+    await loadAccounts(created)
+    if (accounts.value.some(a => a.akUid === created.subaccountUid && a.source === created.source)) {
+      createMessage({ text: '游戏档案已创建', type: 'success' })
+    } else {
+      createMessage({ text: '档案已创建，请刷新列表核对。', type: 'warning' })
     }
-    const createResponse = await createAkProfile(uid)
-    const createdUid = createResponse.data?.subaccountUid || uid
-    createMessage({ text: '游戏档案已创建', type: 'success' })
-    await loadAccounts(createdUid)
-  } catch {
-    // 业务错误已由 tclRequest 统一提示。
+  } catch (error) {
+    createMessage({ text: error instanceof Error ? error.message : '创建档案失败', type: 'error' })
   } finally {
     isCreatingProfile.value = false
   }
@@ -489,7 +475,7 @@ async function loadPats(): Promise<void> {
  * 拉取当前用户已绑定的游戏账号列表
  * 列表返回后自动选中首个账号（最近一次导入的）
  */
-async function loadAccounts(createdProfileUid?: string): Promise<void> {
+async function loadAccounts(created?: AkProfileCreateResultVO): Promise<void> {
   isLoadingAccounts.value = true
   accountsLoaded.value = false
   try {
@@ -497,7 +483,7 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
     if (!Array.isArray(response.data)) return
     accounts.value = response.data
     accountsLoaded.value = true
-    if (!createdProfileUid && !activeAkUid.value && archiveQuery.akUid) {
+    if (!created && !activeAkUid.value && archiveQuery.akUid) {
       const target = accounts.value.find(a => a.akUid === archiveQuery.akUid && a.source === archiveQuery.source)
       archiveNotFound.value = !target
       if (target) await viewAccount(target.akUid, target.source)
@@ -508,14 +494,12 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
       operators.value = []
       return
     }
-    if (createdProfileUid) {
+    if (created) {
       const profile = accounts.value.find(
-        (account) => account.akUid === createdProfileUid && account.source !== 'skland',
+        (account) => account.akUid === created.subaccountUid && account.source === created.source,
       )
-      if (profile) {
-        await viewAccount(profile.akUid, profile.source)
-        return
-      }
+      if (profile) await viewAccount(profile.akUid, profile.source)
+      return
     }
     const first = accounts.value.find((account) => account.defaultFlag) ?? accounts.value[0]
     if (

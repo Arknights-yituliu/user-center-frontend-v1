@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
   deleteAkProfile,
+  allocateAkProfile,
   getAkOperators,
   listAkAccounts,
   saveAkOperators,
@@ -30,7 +31,7 @@ import {
 } from '../../utils/operator-roster'
 import OperatorRosterTable from '../../components/OperatorRosterTable.vue'
 import ConsoleState from '../components/ConsoleState.vue'
-import { akKey, akLabel, createConsoleProfile, efKey } from '../game'
+import { akKey, akLabel, efKey } from '../game'
 import { useAction, useLoad } from '../state'
 
 const props = defineProps<{ game: GameScope }>()
@@ -159,7 +160,7 @@ function archiveLabel(archive: Archive): string {
 
 function addArchive(): void {
   void run(async () => {
-    const created = await createConsoleProfile()
+    const created = await allocateAkProfile(archives.load)
     await archives.load()
     const target = archives.data.value.find(
       (item) =>
@@ -167,7 +168,8 @@ function addArchive(): void {
         item.data.akUid === created.subaccountUid &&
         item.data.source === created.source,
     )
-    if (target) activeKey.value = target.key
+    if (!target) throw new Error('档案已创建，请刷新列表核对。')
+    activeKey.value = target.key
     notice.value = '已创建个人存档。'
   })
 }
