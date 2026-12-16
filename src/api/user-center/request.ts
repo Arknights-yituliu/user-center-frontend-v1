@@ -44,6 +44,35 @@ export interface TclResponse<T = unknown> {
   data: T
 }
 
+/** 兼容旧版接口，气泡和控制台的页内提示使用同一份业务错误。 */
+function normalizeAuthError<T>(url: string, data: unknown, body: TclResponse<T>) {
+  if (
+    url === '/auth/login' &&
+    (data as { accountType?: string } | null)?.accountType === 'password' &&
+    (body?.code === 20001 || body?.code === 20002)
+  ) {
+    return { ...body, code: 20002, msg: '账号或密码错误' }
+  }
+  if (
+    (url === '/auth/reset-code' || url === '/auth/reset-password') &&
+    (body?.code === 20001 || body?.code === 20006)
+  ) {
+    return { ...body, code: 20001, msg: '账号不存在' }
+  }
+  if (body?.code === 30003 || body?.code === 30004 || body?.code === 30005) {
+    const seconds = (body.data as { retryAfterSeconds?: unknown } | null)?.retryAfterSeconds
+    if (typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0) {
+      const reason = {
+        30003: '验证码发送过于频繁',
+        30004: '登录失败次数过多，账号已临时锁定',
+        30005: '请求过于频繁',
+      }[body.code]
+      return { ...body, msg: `${reason}，请在 ${seconds} 秒后重试。` }
+    }
+  }
+  return body
+}
+
 /** tclRequest 请求配置 */
 export interface TclRequestConfig {
   /** HTTP 方法，默认 GET */
@@ -170,7 +199,7 @@ export function tclRequest<T = unknown>({
         if (body && body.code === 200) {
           resolve(body)
         } else {
-          const error = body
+          const error = normalizeAuthError(url, data, body)
           if (ordinary && (error?.code === 80001 || error?.code === 80002)) {
             expireSession(authToken)
           } else if (!silent) createMessage({ text: error?.msg || '请求失败', type: 'error' })

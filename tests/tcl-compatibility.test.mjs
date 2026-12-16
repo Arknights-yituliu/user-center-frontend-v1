@@ -386,3 +386,96 @@ test('email management uses email verification and the old address has a separat
     assert.match(source, /await sendChangeEmailCode\(\)/)
   }
 })
+
+test('only password recovery maps missing and unbound accounts to the same error', async () => {
+  for (const code of [20001, 20006]) {
+    const { api, messages } = setupRequest(undefined, () => code)
+    for (const url of ['/auth/reset-code', '/auth/reset-password']) {
+      await assert.rejects(api.tclRequest({ url, auth: false }), { code: 20001, msg: '账号不存在' })
+      assert.equal(messages.at(-1).text, '账号不存在')
+    }
+    await assert.rejects(api.tclRequest({ url: '/user/account/send-delete-code' }), { code })
+    assert.equal(messages.at(-1).text, 'ok')
+  }
+})
+
+test('password errors are identical across formal and temporary logins without masking lockouts', async () => {
+  for (const code of [20001, 20002, 30004, 30005]) {
+    const { api, messages } = setupRequest(undefined, () => code)
+    for (const oauthTemporary of [true, false]) {
+      const expected =
+        code === 20001 || code === 20002
+          ? { code: 20002, msg: '账号或密码错误' }
+          : { code, msg: 'ok' }
+      await assert.rejects(
+        api.tclRequest({
+          url: '/auth/login',
+          data: { accountType: 'password', oauthTemporary },
+          auth: false,
+        }),
+        expected,
+      )
+      assert.equal(messages.at(-1).text, expected.msg)
+    }
+    await assert.rejects(
+      api.tclRequest({
+        url: '/auth/login',
+        data: { accountType: 'email' },
+        auth: false,
+      }),
+      { code, msg: 'ok' },
+    )
+    await assert.rejects(api.tclRequest({ url: '/user/password' }), { code, msg: 'ok' })
+  }
+})
+
+test('registration code requests preserve the registered email message', async () => {
+  const msg = '该邮箱已被注册'
+  const { api, messages } = setupRequest(undefined, () => 20003, msg)
+  await assert.rejects(
+    api.tclRequest({ url: '/auth/send-code', auth: false, data: { usage: 'register' } }),
+    { code: 20003, msg },
+  )
+  assert.equal(messages.at(-1).text, msg)
+})
+
+test('rate limits show server wait times without retrying or invalidating the session', async () => {
+  for (const [url, code, seconds] of [
+    ['/auth/send-code', 30003, 11],
+    ['/auth/reset-code', 30003, 59],
+    ['/user/email/send-change-code', 30003, 1],
+    ['/auth/login', 30004, 143],
+    ['/auth/login', 30005, 8],
+    ['/auth/register', 30005, 1935],
+  ]) {
+    const { api, messages, calls } = setupRequest(
+      () => ({ retryAfterSeconds: seconds }),
+      () => code,
+    )
+    await assert.rejects(api.tclRequest({ url, method: 'POST' }), (error) => {
+      assert.equal(error.code, code)
+      assert.equal(error.data.retryAfterSeconds, seconds)
+      assert.equal(error.msg, messages[0].text)
+      assert.ok(error.msg.endsWith('请在 ' + seconds + ' 秒后重试。'))
+      return true
+    })
+    assert.equal(messages.length, 1)
+    assert.equal(calls.length, 1)
+    assert.equal(api.getTclToken(), 'existing-session')
+  }
+})
+
+test('old responses or unavailable TTL keep the original hint', async () => {
+  for (const seconds of [undefined, null, -1, 0, '30', 1.5]) {
+    const { api, messages } = setupRequest(
+      () => ({ retryAfterSeconds: seconds }),
+      () => 30003,
+      '请稍后再试',
+    )
+    await assert.rejects(api.tclRequest({ url: '/auth/send-code' }), {
+      code: 30003,
+      msg: '请稍后再试',
+    })
+    assert.equal(messages.at(-1).text, '请稍后再试')
+  }
+})
