@@ -6,9 +6,10 @@ import GameArchiveLogin from '../components/GameArchiveLogin.vue'
 import '../assets/css/game-archives.css'
 import { getTclToken } from '../api/user-center/request'
 import {
+  endfieldAccessHint,
   issuePat,
   listPats,
-  matchesAkReadPatSource,
+  matchesGamePat,
   resetPat,
   revokePat,
   type PatPayload,
@@ -139,31 +140,13 @@ const groups = computed(() =>
   })),
 )
 
-/** 推断一条令牌属于哪个游戏项目：优先 payload.game_name，其次按 scope 覆盖关系 */
-function inferProject(pat: PatIssueVO): CommonProject | undefined {
-  const gameName = (pat.payload?.game_name || '').trim()
-  const named = commonDataProjects.find((project) => project.name === gameName)
-  if (named) return named
-  return commonDataProjects.find(
-    (project) =>
-      coversScope(pat.scope, project.scopeCodes.read) ||
-      coversScope(pat.scope, project.scopeCodes.write),
-  )
-}
-
 /** 同角色不同服务器、不同游戏的相同 UID 均不能混用令牌。 */
 function matchesPatAccount(
   pat: PatIssueVO,
   account: CommonAccount,
   scope: CommonTokenScope,
 ): boolean {
-  const gameUid = (pat.payload?.game_uid || '').trim()
-  if (!gameUid || gameUid !== account.gameUid.trim()) return false
-  if (inferProject(pat)?.id !== account.project.id) return false
-  if (account.project.id === 'endfield') {
-    return (pat.payload?.server_id || '').trim() === (account.serverId || '').trim()
-  }
-  return scope === 'write' || matchesAkReadPatSource(pat, account.source)
+  return matchesGamePat(pat, account.project.scopeCodes[scope], buildPayload(account))
 }
 
 /** 把同一账号名下的令牌摊平成读 / 写两档（一条令牌只挂一档，避免重复展示） */
@@ -175,7 +158,6 @@ function toConnections(account: CommonAccount, records: PatVO[]): CommonTokenCon
     const matched = records.filter(
       (record) =>
         !seen.has(record.id) &&
-        coversScope(record.scope, scopeCode) &&
         matchesPatAccount(record, account, scope),
     )
     const ordered = [
@@ -248,16 +230,6 @@ function scopeLabel(scope: string): string {
   return splitScopes(scope)
     .map((code) => scopeLabels[code] || code)
     .join('、')
-}
-
-/**
- * 判断一条签发记录是否覆盖目标档位：
- * 同档标识、其 gama-data 上级范围、以及元范围 all 都视为覆盖
- */
-function coversScope(recordScope: string, scopeCode: string): boolean {
-  const codes = splitScopes(recordScope)
-  const parent = scopeCode.replace(/^(arknights|endfield)-data\.(read|write)$/, 'gama-data.$2')
-  return codes.includes(scopeCode) || codes.includes(parent) || codes.includes('all')
 }
 
 /**
@@ -528,11 +500,13 @@ onMounted(() => {
           <input v-model="onlyUnexpired" type="checkbox" />
           仅显示未过期
         </label>
+        <RouterLink class="project-visit-button" to="/console/gamedata-import?tab=third-party">全部 PAT</RouterLink>
         <RouterLink class="project-visit-button" to="/projects/pat">
           <v-icon icon="mdi-key-plus" size="16" />签发 PAT
           <v-icon icon="mdi-arrow-top-right" size="16" />
         </RouterLink>
       </div>
+      <p class="mt-2">档案只展示本应用的单项读写令牌。相同档案和权限共用名额，其他令牌请前往“全部 PAT”查看。</p>
       <v-alert v-if="notice" class="mt-4" type="warning" variant="tonal">{{ notice }}</v-alert>
       <div v-if="tokenStatus === 'failed'" class="content-empty" role="alert">
         Token 列表加载失败
@@ -559,6 +533,9 @@ onMounted(() => {
               >管理游戏数据</RouterLink
             >
           </div>
+          <p v-if="group.id === 'endfield' && group.accounts.length" class="mt-2">
+            {{ endfieldAccessHint('endfield-data.read,endfield-data.write', true) }}
+          </p>
           <div v-if="accountErrors.includes(group.id)" class="content-empty">
             档案加载失败，请刷新页面
           </div>

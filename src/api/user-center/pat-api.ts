@@ -73,12 +73,46 @@ export interface PatVO extends PatIssueVO {
   expiresInSeconds: number
 }
 
-/** 无前缀的旧 PAT 使用默认账号，不能作为某个账号的专属读取令牌。 */
-export function matchesAkReadPatSource(pat: Pick<PatVO, 'token' | 'payload'>, source: string): boolean {
-  return (
-    pat.token?.startsWith('tlc_pat_') === true &&
-    (pat.payload?.source === 'skland') === (source === 'skland')
+/** 本应用同一档案的单项权限共用名额，忽略名称、签发入口与展示用游戏名。 */
+export function matchesGamePat(pat: PatIssueVO, scope: string, target: PatPayload): boolean {
+  const uid = target.game_uid?.trim()
+  if (
+    pat.clientId !== TCL_CLIENT_ID ||
+    pat.scope !== scope ||
+    !uid ||
+    pat.payload?.game_uid?.trim() !== uid
   )
+    return false
+  switch (scope) {
+    case 'endfield-data.read':
+    case 'endfield-data.write':
+      return (pat.payload.server_id?.trim() ?? '') === (target.server_id?.trim() ?? '')
+    case 'arknights-data.read':
+    case 'arknights-data.write':
+      // 无前缀的旧 PAT 使用默认账号，不能作为某个账号的专属读取令牌。
+      return (
+        (scope !== 'arknights-data.read' || pat.token?.startsWith('tlc_pat_') === true) &&
+        (pat.payload.source === 'skland') === (target.source === 'skland')
+      )
+    default:
+      return false
+  }
+}
+
+/** 权限覆盖范围仅用于提示，档案名额要求精确的单项权限。 */
+export function endfieldAccessHint(scope: string, hasDefault = false): string {
+  const codes = scope.split(',').map((code) => code.trim())
+  const allows = (mode: string) =>
+    codes.includes('all') ||
+    codes.includes('gama-data.' + mode) ||
+    codes.includes('endfield-data.' + mode)
+  const read = hasDefault
+    ? '终末地读取默认使用所选角色，也可指定本人已导入的其他角色和服务器。'
+    : '终末地可指定本人已导入的角色和服务器读取，未指定时默认读取最近保存的玩家数据。'
+  return [
+    allows('read') ? read : '',
+    allows('write') ? '终末地写入的角色和服务器由上传内容决定，不限于所选档案。' : '',
+  ].join('')
 }
 
 /** 签发 PAT 的参数 */

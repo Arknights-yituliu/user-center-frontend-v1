@@ -4,11 +4,14 @@ import { RouterLink } from 'vue-router'
 import { listAkAccounts } from '../../api/user-center/ak-account-api'
 import { listEfAccounts } from '../../api/user-center/ef-account-api'
 import {
+  endfieldAccessHint,
+  matchesGamePat,
   issuePat,
   listPatScopes,
   listPats,
   revokePat,
   revokeAllPats,
+  type PatIssueVO,
   type PatPayload,
   type PatScopeOption,
   type PatVO,
@@ -21,7 +24,7 @@ import ConsoleState from './ConsoleState.vue'
 const scopes = useLoad<PatScopeOption[]>([], async () => (await listPatScopes()).data ?? [])
 const tokens = useLoad<PatVO[]>([], async () => (await listPats()).data ?? [])
 const { busy, error, notice, run } = useAction()
-const issued = ref('')
+const issued = ref<PatIssueVO>()
 const purpose = ref('')
 const hours = ref(24)
 const selectedScopes = ref<string[]>([])
@@ -54,6 +57,18 @@ const effectiveScopes = computed(() =>
     .map((scope) => scope.code),
 )
 
+const duplicateTarget = computed(() => {
+  const target = accounts.value.find((account) => account.key === chosenAccount.value)
+  return (
+    target &&
+    tokens.data.value.some(
+      (pat) =>
+        pat.expiresInSeconds > 0 &&
+        matchesGamePat(pat, effectiveScopes.value.join(','), target.payload),
+    )
+  )
+})
+
 function loadAccounts(): void {
   void ak.load()
   void ef.load()
@@ -67,7 +82,8 @@ onMounted(() => {
 
 function create(): void {
   void run(async () => {
-    issued.value = ''
+    if (duplicateTarget.value) return
+    issued.value = undefined
     const name = purpose.value.trim()
     if (!name || !effectiveScopes.value.length) throw new Error('请输入用途并选择权限。')
     const target = accounts.value.find((account) => account.key === chosenAccount.value)
@@ -79,7 +95,7 @@ function create(): void {
       payload: target?.payload,
     })
     if (!data?.token) throw new Error('服务端未返回新令牌。')
-    issued.value = data.token
+    issued.value = data
     await tokens.load()
   })
 }
@@ -99,7 +115,7 @@ function revoke(): void {
     if (target === 'all') await revokeAllPats()
     else await revokePat(target)
     pending.value = null
-    issued.value = ''
+    issued.value = undefined
     await tokens.load()
     notice.value = '令牌已撤销。'
   })
@@ -123,9 +139,9 @@ function revoke(): void {
       </select></label
     >
     <label class="cc-field"
-      ><span>绑定游戏档案（按需选择）</span
+      ><span>默认游戏档案（可选）</span
       ><select v-model="chosenAccount">
-        <option value="">不绑定指定档案</option>
+        <option value="">不指定档案</option>
         <option v-for="item in accounts" :key="item.key" :value="item.key">{{ item.label }}</option>
       </select></label
     >
@@ -143,23 +159,34 @@ function revoke(): void {
         >
       </div>
     </fieldset>
+    <p v-if="duplicateTarget" role="status">
+      该档案已有相同单项权限的有效 Token，可在下方复制，撤销或过期后可重新签发。
+    </p>
+    <p v-if="effectiveScopes.length">
+      {{ endfieldAccessHint(effectiveScopes.join(','), !!chosenAccount) }}
+    </p>
     <div v-if="scopes.error.value" class="cc-toolbar">
       <p role="alert">{{ scopes.error.value }}</p>
       <button class="cc-btn" type="button" @click="scopes.load">重试</button>
     </div>
     <div class="cc-toolbar">
-      <button class="cc-btn cc-primary" type="submit" :disabled="busy || !effectiveScopes.length">
+      <button
+        class="cc-btn cc-primary"
+        type="submit"
+        :disabled="busy || duplicateTarget || !effectiveScopes.length"
+      >
         签发 PAT</button
       ><RouterLink class="cc-link" to="/console/read-token-test">测试读取</RouterLink>
     </div>
     <div v-if="issued" class="cc-inline">
-      <input :value="issued" type="password" readonly aria-label="新令牌" /><button
+      <input :value="issued.token" type="password" readonly aria-label="新令牌" /><button
         class="cc-btn"
         type="button"
-        @click="revealCopy(issued)"
+        @click="revealCopy(issued.token)"
       >
         复制新令牌
       </button>
+      <small>{{ endfieldAccessHint(issued.scope, !!issued.payload) }}</small>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="notice" role="status">{{ notice }}</p>
@@ -195,6 +222,7 @@ function revoke(): void {
         <thead>
           <tr>
             <th>用途</th>
+            <th>应用</th>
             <th>令牌前缀</th>
             <th>权限</th>
             <th>到期时间</th>
@@ -204,10 +232,14 @@ function revoke(): void {
         <tbody>
           <tr v-for="item in tokens.data.value" :key="item.id">
             <td>{{ item.name }}</td>
+            <td>{{ item.clientId }}</td>
             <td>
               <code>{{ item.tokenPrefix || '—' }}</code>
             </td>
-            <td>{{ item.scope }}</td>
+            <td>
+              {{ item.scope }}
+              <div>{{ endfieldAccessHint(item.scope, !!item.payload) }}</div>
+            </td>
             <td>{{ item.expireTime || '—' }}</td>
             <td>
               <div class="cc-toolbar">

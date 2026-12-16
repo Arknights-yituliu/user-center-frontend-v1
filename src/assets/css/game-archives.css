@@ -367,6 +367,14 @@
   display: contents;
 }
 
+.operator-account-token-action small {
+  grid-column: 1 / -1;
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
 .operator-account-token-action code {
   grid-column: 1;
   grid-row: 2;

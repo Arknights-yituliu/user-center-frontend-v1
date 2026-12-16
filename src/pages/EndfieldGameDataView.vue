@@ -14,7 +14,7 @@ import {
   type EfAccount,
   type EfPlayerData,
 } from '../api/user-center/ef-account-api'
-import { issuePat, listPats, type PatVO } from '../api/user-center/pat-api'
+import { issuePat, listPats, matchesGamePat, type PatVO } from '../api/user-center/pat-api'
 import { getTclToken } from '../api/user-center/request'
 import { createMessage } from '../utils/message'
 import sklandIcon from '../assets/skland.webp'
@@ -135,14 +135,16 @@ function activeToken(mode: Mode) {
   return pats.value.find(
     (p) =>
       p.expiresInSeconds > 0 &&
-      p.scope.trim() === `endfield-data.${mode}` &&
-      p.payload?.game_uid === account.roleId &&
-      (p.payload.server_id ?? '') === (account.serverId ?? ''),
+      matchesGamePat(p, `endfield-data.${mode}`, {
+        game_uid: account.roleId,
+        server_id: account.serverId,
+      }),
   )
 }
 async function generate(mode: Mode) {
   const account = selected.value
   if (!account?.roleId || generating.value || patStatus.value !== 'ready') return
+  if (activeToken(mode)) return
   generating.value = mode
   try {
     await issuePat({
@@ -238,6 +240,7 @@ if (loggedIn.value) {
         </div>
         <div v-if="selected" class="operator-account-action-bar" aria-label="档案操作">
           <GameArchiveTokens
+            endfield
             :pat-status="patStatus"
             :active-read-token="activeToken('read')"
             :active-write-token="activeToken('write')"

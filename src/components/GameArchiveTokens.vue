@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { PatVO } from '../api/user-center/pat-api'
+import { endfieldAccessHint, type PatVO } from '../api/user-center/pat-api'
 import { copyText } from '../utils/copy-text'
 import { maskTokenMiddle } from '../utils/token-display'
 defineProps<{
+  endfield?: boolean
   patStatus: 'loading' | 'ready' | 'error'
   activeReadToken?: PatVO
   activeWriteToken?: PatVO
@@ -70,6 +71,7 @@ async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
           </button>
         </div>
         <code v-if="activeReadToken">{{ maskedGameDataToken(activeReadToken) }}</code>
+        <small v-if="endfield">{{ endfieldAccessHint('endfield-data.read', true) }}</small>
       </div>
       <div class="operator-account-token-action">
         <div class="operator-account-token-heading">
@@ -101,6 +103,7 @@ async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
           </button>
         </div>
         <code v-if="activeWriteToken">{{ maskedGameDataToken(activeWriteToken) }}</code>
+        <small v-if="endfield">{{ endfieldAccessHint('endfield-data.write', true) }}</small>
       </div>
     </template>
     <RouterLink class="operator-account-action operator-account-action-link" to="/projects">

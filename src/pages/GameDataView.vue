@@ -14,7 +14,7 @@ import {
   type AkAccountVO,
   type AkOperatorVO,
 } from '../api/user-center/ak-account-api'
-import { issuePat, listPats, matchesAkReadPatSource, type PatVO } from '../api/user-center/pat-api'
+import { issuePat, listPats, matchesGamePat, type PatVO } from '../api/user-center/pat-api'
 import { getTclToken, getTclUid } from '../api/user-center/request'
 import OperatorRosterTable from '../components/OperatorRosterTable.vue'
 import {
@@ -416,15 +416,9 @@ function cancelManualEditing(): void {
  * 无法匹配账号的旧 Token 不再作为兼容数据展示。
  */
 function findActiveGameDataToken(scopeCode: string): PatVO | undefined {
-  const usable = pats.value.filter(
-    (record) => record.expiresInSeconds > 0 && record.scope.trim() === scopeCode,
-  )
-  return usable.find((record) => {
-    if ((record.payload?.game_uid || '').trim() !== activeAkUid.value) return false
-    return (
-      scopeCode !== gameDataTokenScopes.read || matchesAkReadPatSource(record, activeSource.value)
-    )
-  })
+  return pats.value.find(record => record.expiresInSeconds > 0 && matchesGamePat(record, scopeCode, {
+    game_uid: activeAkUid.value, source: activeSource.value,
+  }))
 }
 
 function gameDataTokenName(scope: 'read' | 'write'): string {
@@ -435,6 +429,7 @@ function gameDataTokenName(scope: 'read' | 'write'): string {
 
 async function generateGameDataToken(scope: 'read' | 'write'): Promise<void> {
   if (patStatus.value !== 'ready' || !activeAkUid.value || generatingGameDataToken.value) return
+  if (findActiveGameDataToken(gameDataTokenScopes[scope])) return
   generatingGameDataToken.value = scope
   try {
     await issuePat({

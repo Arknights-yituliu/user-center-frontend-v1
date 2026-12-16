@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { AkAccountVO } from '../api/user-center/ak-account-api'
 import type { EfAccount } from '../api/user-center/ef-account-api'
 import {
+  endfieldAccessHint,
+  matchesGamePat,
   issuePat,
   listPats,
   listPatScopes,
@@ -11,6 +13,7 @@ import {
   type PatPayload,
   type PatScopeOption,
 } from '../api/user-center/pat-api'
+import { TCL_CLIENT_ID } from '../api/user-center/client-id'
 import { getTclToken } from '../api/user-center/request'
 import { targetKey } from '../types/skland-import'
 import { copyText } from '../utils/copy-text'
@@ -105,7 +108,30 @@ const customReadTarget = computed(() =>
 watch(customReadTarget, (target) => {
   if (!target) customTargetKey.value = ''
 })
-const customPat = computed(() => issuedPats.value.find((pat) => pat.name === customPatName))
+const customPat = computed(() => {
+  const target = customReadTarget.value?.payload
+  const scope = customScopes.value.join(',')
+  if (!scope) return undefined
+  return issuedPats.value.find((pat) => {
+    if (pat.scope !== scope) return false
+    if (!target) return !pat.payload
+    if (matchesGamePat(pat, scope, target)) return true
+    if (scope === 'arknights-data.read' || scope === 'endfield-data.read') return false
+    return (
+      pat.payload?.game_uid === target.game_uid &&
+      pat.payload?.server_id === target.server_id &&
+      pat.payload?.source === target.source
+    )
+  })
+})
+const duplicateTarget = computed(() => {
+  const target = customReadTarget.value?.payload
+  return (
+    !!target &&
+    !!customPat.value &&
+    matchesGamePat(customPat.value, customScopes.value.join(','), target)
+  )
+})
 
 async function loadScopes(): Promise<void> {
   scopesLoading.value = true
@@ -129,6 +155,7 @@ onMounted(async () => {
       ...known,
       ...(data ?? []).filter(
         (pat) =>
+          pat.clientId === TCL_CLIENT_ID &&
           pat.expiresInSeconds > 0 &&
           !revokedPatIds.has(pat.id) &&
           !known.some((entry) => entry.id === pat.id),
@@ -141,7 +168,13 @@ onMounted(async () => {
 
 async function signGamePat(mode: GamePatMode): Promise<void> {
   if (signing.value) return
-  if (mode === 'custom' && (scopesLoading.value || scopesError.value || !customScopes.value.length))
+  if (
+    mode === 'custom' &&
+    (duplicateTarget.value ||
+      scopesLoading.value ||
+      scopesError.value ||
+      !customScopes.value.length)
+  )
     return
   if (!getTclToken()) {
     createMessage({ text: '请先登录酸橙云账号', type: 'error' })
@@ -206,7 +239,7 @@ async function confirmRevokePat(): Promise<void> {
   <div class="game-pat-panel">
     <section class="game-pat-card" aria-labelledby="game-read-pat">
       <h2 id="game-read-pat">游戏读 PAT</h2>
-      <p>仅授予游戏数据读取权限，可直接签发。</p>
+      <p>仅授予游戏数据读取权限。{{ endfieldAccessHint(gamePatModes.read.scope) }}</p>
       <div class="game-pat-actions">
         <v-btn
           color="primary"
@@ -228,7 +261,7 @@ async function confirmRevokePat(): Promise<void> {
 
     <section class="game-pat-card" aria-labelledby="game-write-pat">
       <h2 id="game-write-pat">游戏写 PAT</h2>
-      <p>仅授予游戏数据写入权限，上传时由请求指定目标。</p>
+      <p>仅授予游戏数据写入权限。{{ endfieldAccessHint(gamePatModes.write.scope) }}</p>
       <div class="game-pat-actions">
         <v-btn
           color="primary"
@@ -305,10 +338,18 @@ async function confirmRevokePat(): Promise<void> {
         </select>
         <p v-if="accountsError" role="status">{{ accountsError }}</p>
       </template>
+      <p v-if="duplicateTarget" role="status">
+        该档案已有相同单项权限的有效 Token，可直接复制，撤销或过期后可重新签发。
+      </p>
+      <p v-if="customScopes.length">
+        {{ endfieldAccessHint(customScopes.join(','), !!customReadTarget) }}
+      </p>
       <div class="game-pat-actions">
         <v-btn
           color="primary"
-          :disabled="!customScopes.length || scopesLoading || scopesError || !!signing"
+          :disabled="
+            duplicateTarget || !customScopes.length || scopesLoading || scopesError || !!signing
+          "
           :loading="signing === 'custom'"
           @click="signGamePat('custom')"
         >
@@ -322,7 +363,8 @@ async function confirmRevokePat(): Promise<void> {
         </v-btn>
       </div>
       <div v-if="customPat">
-        <p>最近签发的权限 {{ customPat.scope }}</p>
+        <p>当前匹配的权限 {{ customPat.scope }}</p>
+
         <code aria-label="已签发的自定义 PAT">{{ maskTokenMiddle(customPat.token) }}</code>
       </div>
     </section>
