@@ -5,10 +5,12 @@ import GameDataHeader from '../components/GameDataHeader.vue'
 import GameArchiveCard from '../components/GameArchiveCard.vue'
 import GameArchiveLogin from '../components/GameArchiveLogin.vue'
 import GameArchiveTokens from '../components/GameArchiveTokens.vue'
+import EndfieldProfileDialog from '../components/EndfieldProfileDialog.vue'
 import EndfieldCardDetail from '../components/EndfieldCardDetail.vue'
 import {
   listEfAccounts,
-  getEfPlayerData,
+  loadEfProfileData,
+  isEfProfilePat,
   type EfAccount,
   type EfPlayerData,
 } from '../api/user-center/ef-account-api'
@@ -22,6 +24,8 @@ const loggedIn = ref(Boolean(getTclToken()))
 const accounts = ref<EfAccount[]>([])
 const selected = ref<EfAccount>()
 const archiveQuery = useRoute().query
+const profileDialog = ref<InstanceType<typeof EndfieldProfileDialog>>()
+const linkedArchiveDeleted = ref(false)
 const detail = ref<EfPlayerData | null>(null)
 const names = ref(new Map<string, string>())
 const loading = ref(false),
@@ -47,26 +51,40 @@ function key(a: Pick<EfAccount, 'roleId' | 'serverId'>) {
 function pending() {
   createMessage({ text: '功能开发中', type: 'info', duration: 2000 })
 }
-function checkSession(error: unknown) {
-  const code = (error as { code?: number })?.code
-  if (code === 80001 || code === 80002) {
-    loggedIn.value = false
-    selected.value = undefined
-    accounts.value = []
-    pats.value = []
-  }
+function saveNote(target: EfAccount, note: string | null) {
+  const account = accounts.value.find((a) => key(a) === key(target))
+  if (account) account.note = note
 }
+
+async function afterDelete(target: EfAccount) {
+  const removed = key(target)
+  if (archiveQuery.roleId === target.roleId && archiveQuery.serverId === target.serverId) {
+    linkedArchiveDeleted.value = true
+  }
+  accounts.value = accounts.value.filter((a) => key(a) !== removed)
+  names.value.delete(removed)
+  pats.value = pats.value.filter((p) => !isEfProfilePat(p, target))
+  if (selected.value && key(selected.value) === removed) selected.value = undefined
+  await Promise.all([loadAccounts(), loadPats()])
+  selected.value ??= accounts.value[0]
+}
+
 async function loadAccounts() {
   loading.value = true
   failed.value = false
   try {
     accounts.value = await listEfAccounts()
-    selected.value = archiveQuery.roleId
-      ? accounts.value.find(a => a.roleId === archiveQuery.roleId && a.serverId === archiveQuery.serverId)
-      : accounts.value[0]
-  } catch (e) {
-    checkSession(e)
-    failed.value = true
+    const current = selected.value
+    const linked = archiveQuery.roleId && !linkedArchiveDeleted.value
+    selected.value =
+      (current && accounts.value.find((a) => key(a) === key(current))) ??
+      (linked
+        ? accounts.value.find(
+            (a) => a.roleId === archiveQuery.roleId && a.serverId === archiveQuery.serverId,
+          )
+        : accounts.value[0])
+  } catch {
+    failed.value = !accounts.value.length
   } finally {
     loading.value = false
   }
@@ -77,37 +95,38 @@ watch([selected, reload], async ([account], _, onCleanup) => {
   onCleanup(() => {
     stale = true
   })
-  detail.value = null
   detailFailed.value = false
-  if (!account) return
-  loadingDetail.value = true
+  if (!account) {
+    loadingDetail.value = false
+    detail.value = null
+    return
+  }
+  if (detail.value && key(detail.value) !== key(account)) detail.value = null
+  loadingDetail.value = account.playerDataImported !== false
   try {
-    const data = await getEfPlayerData(account.roleId, account.serverId ?? '')
+    const data = await loadEfProfileData(account)
     if (stale) return
-    if (data && key(data) !== key(account)) throw Error('角色不匹配')
     detail.value = data
     const name = data?.playerData?.base?.name?.trim()
     if (name) names.value.set(key(account), name)
-  } catch (e) {
-    if (!stale) {
-      checkSession(e)
-      detailFailed.value = true
-    }
+  } catch {
+    if (!stale && !detail.value) detailFailed.value = true
   } finally {
     if (!stale) loadingDetail.value = false
   }
 })
+let patRequest = 0
 async function loadPats() {
+  const request = ++patRequest
   patStatus.value = 'loading'
   try {
     const { data } = await listPats()
+    if (request !== patRequest) return
     if (!Array.isArray(data)) throw Error('Token 列表格式错误')
     pats.value = data
     patStatus.value = 'ready'
-  } catch (e) {
-    checkSession(e)
-    pats.value = []
-    patStatus.value = 'error'
+  } catch {
+    if (request === patRequest) patStatus.value = 'error'
   }
 }
 function activeToken(mode: Mode) {
@@ -136,8 +155,8 @@ async function generate(mode: Mode) {
       payload: { game_uid: account.roleId, server_id: account.serverId ?? '', game_name: '终末地' },
     })
     await loadPats()
-  } catch (e) {
-    checkSession(e)
+  } catch {
+    // 请求层已提示，保留当前档案。
   } finally {
     generating.value = null
   }
@@ -159,7 +178,12 @@ if (loggedIn.value) {
             >{{ accounts.length }} 份</span
           >
         </div>
-        <p v-if="!loading && !failed && archiveQuery.roleId && !selected" role="alert">未找到刚导入的档案，请核对档案列表。</p>
+        <p
+          v-if="!loading && !failed && archiveQuery.roleId && !linkedArchiveDeleted && !selected"
+          role="alert"
+        >
+          未找到刚导入的档案，请核对档案列表。
+        </p>
         <div v-if="loading" role="status" class="operator-editor-empty operator-editor-shell">
           <v-progress-circular indeterminate size="24" />正在读取游戏档案…
         </div>
@@ -239,7 +263,7 @@ if (loggedIn.value) {
                 <span class="operator-note-text">{{ selected.note }}</span
                 ><button
                   class="operator-account-action operator-account-action-link"
-                  @click="pending"
+                  @click="profileDialog?.open('note', selected)"
                 >
                   <v-icon icon="mdi-pencil-outline" size="15" />{{
                     selected.note ? '编辑备注' : '添加备注'
@@ -250,7 +274,8 @@ if (loggedIn.value) {
             <div class="operator-account-action-row">
               <button
                 class="operator-account-action operator-account-action-danger"
-                @click="pending"
+                :disabled="!!generating"
+                @click="profileDialog?.open('delete', selected)"
               >
                 删除游戏档案
               </button>
@@ -280,5 +305,6 @@ if (loggedIn.value) {
         >
       </div>
     </template>
+    <EndfieldProfileDialog ref="profileDialog" @saved="saveNote" @deleted="afterDelete" />
   </main>
 </template>

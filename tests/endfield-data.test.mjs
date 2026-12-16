@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
+import { parse } from '@vue/compiler-sfc'
+import { computed, ref } from 'vue'
 
 // Execute the real API modules with deterministic transports; no credentials or live requests.
 function loadModule(path, imports) {
@@ -202,4 +204,125 @@ test('cloud upload preserves complete player data and uses the formal TCL sessio
   assert.equal(requests[2][0].data.nickName, '管理员')
   assert.equal(requests[2][0].data.playerData, playerData)
   assert.ok(requests.every(([config]) => config.token === 'formal-session'))
+})
+
+test('cloud list keeps complete bindings and skips player data for pool-only profiles', async () => {
+  const { cloud, requests, responses } = setup()
+  const pool = { roleId: '42', serverId: '1', playerDataImported: false }
+  const player = { roleId: '42', serverId: '2', playerDataImported: true }
+  responses.push({ data: [pool, player, { roleId: '42', serverId: ' ' }, { serverId: '1' }, null] })
+  const accounts = await cloud.listEfAccounts()
+  assert.deepEqual(accounts, [pool, player])
+  assert.equal(await cloud.loadEfProfileData(pool), null)
+  assert.equal(requests.length, 1)
+  responses.push({ data: player }, { data: pool })
+  assert.equal(await cloud.loadEfProfileData(player), player)
+  await assert.rejects(cloud.getEfPlayerData('42', '2'), /角色或服务器/)
+  assert.equal(requests[1][0].url, '/user/ef-accounts/player-data?roleId=42&serverId=2')
+})
+
+test('cloud write rejects missing server, conflicting snapshots and mismatched responses', async () => {
+  const { cloud, requests, responses } = setup()
+  const target = { roleId: '42', serverId: '1', playerData: {} }
+  await assert.rejects(cloud.saveEfPlayerData({ ...target, serverId: ' ' }), /不完整/)
+  for (const playerData of [{ roleId: '43' }, { base: { serverId: 2 } }]) {
+    await assert.rejects(cloud.saveEfPlayerData({ ...target, playerData }), /不一致/)
+  }
+  assert.equal(requests.length, 0)
+  responses.push({ data: { roleId: '42', serverId: '3' } })
+  await assert.rejects(cloud.saveEfPlayerData(target), /不一致/)
+})
+
+test('profile note supports clearing, counts Unicode code points and verifies server identity', async () => {
+  const { cloud, requests, responses } = setup()
+  const target = { roleId: '42', serverId: '1' }
+  const note = '🌱'.repeat(255)
+  responses.push({data: {...target, note}}, {data: {...target, note: null}},
+    {data: {...target, serverId: '2', note: 'other'}})
+  assert.equal(await cloud.updateEfNote(target, note), note)
+  assert.equal(await cloud.updateEfNote(target, ''), null)
+  assert.equal(requests[0][0].url, '/user/ef-accounts/note/update')
+  assert.deepEqual({...requests[1][0].data}, {...target, note: ''})
+  await assert.rejects(cloud.updateEfNote(target, note + 'a'), /255/)
+  await assert.rejects(cloud.updateEfNote(target, 'test'), /不一致/)
+  assert.equal(requests.length, 3)
+})
+
+test('profile deletion targets one role/server and only lists matching single-scope PATs', async () => {
+  const { cloud, requests, responses } = setup()
+  const target = { roleId: '42+a', serverId: '1&b' }
+  const payload = { game_uid: target.roleId, server_id: target.serverId }
+  for (const scope of ['endfield-data.read', 'endfield-data.write']) {
+    assert.equal(cloud.isEfProfilePat({ scope, payload }, target), true)
+    assert.equal(cloud.isEfProfilePat({ scope, payload: {...payload, server_id: '2'} }, target), false)
+    assert.equal(cloud.isEfProfilePat({ scope, payload: {...payload, game_uid: 'other'} }, target), false)
+  }
+  for (const scope of ['all', 'gama-data.read', 'endfield-data.read,user.read']) {
+    assert.equal(cloud.isEfProfilePat({ scope, payload }, target), false)
+  }
+  await assert.rejects(cloud.deleteEfProfile({ ...target, serverId: '' }), /不完整/)
+  responses.push({ data: null })
+  await cloud.deleteEfProfile(target)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0][0].method, 'DELETE')
+  assert.equal(requests[0][0].url, '/user/ef-accounts/profiles?roleId=42%2Ba&serverId=1%26b')
+})
+
+function profileDialog() {
+  const source = readFileSync(new URL('../src/components/EndfieldProfileDialog.vue', import.meta.url), 'utf8')
+  const script = parse(source).descriptor.scriptSetup.content
+  const exports = {}
+  const events = []
+  let owner = '42'
+  const { cloud, requests, responses } = setup()
+  const imports = {
+    vue: { computed, ref },
+    '../api/user-center/ef-account-api': cloud,
+    '../api/user-center/request': { getTclUid: () => owner },
+    '../api/user-center/pat-api': { listPats: async () => ({ data: [] }) },
+    '../utils/message': { createMessage() {} },
+  }
+  const code = ts.transpileModule(script + '\nexport {open, close, submit, draft, error}', {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  vm.runInNewContext(code, {
+    exports,
+    require: (name) => imports[name],
+    defineEmits: () => (...args) => events.push(args),
+    defineExpose() {},
+  })
+  return { ...exports, events, requests, responses, switchUser: () => { owner = '43' } }
+}
+
+test('opening or cancelling the deletion dialog does not delete, confirmation submits once', async () => {
+  const dialog = profileDialog()
+  dialog.open('delete', role)
+  await new Promise(setImmediate)
+  dialog.close()
+  await dialog.submit()
+  assert.equal(dialog.requests.length, 0)
+  dialog.open('delete', role)
+  await new Promise(setImmediate)
+  dialog.responses.push({data: null})
+  await Promise.all([dialog.submit(), dialog.submit()])
+  assert.equal(dialog.requests.length, 1)
+  assert.equal(dialog.requests[0][0].method, 'DELETE')
+  assert.equal(dialog.events[0][0], 'deleted')
+})
+
+test('changing account during confirmation prevents deletion and note edits use the visible role', async () => {
+  const dialog = profileDialog()
+  dialog.open('note', { ...role, note: 'original' })
+  assert.equal(dialog.draft.value, 'original')
+  dialog.draft.value = ''
+  dialog.responses.push({data: {...role, note: null}})
+  await dialog.submit()
+  assert.equal(dialog.events[0][0], 'saved')
+  assert.equal(dialog.events[0][2], null)
+  dialog.open('delete', role)
+  await new Promise(setImmediate)
+  dialog.switchUser()
+  await dialog.submit()
+  assert.match(dialog.error.value, /登录账号已变化/)
+  assert.equal(dialog.requests.length, 1)
 })

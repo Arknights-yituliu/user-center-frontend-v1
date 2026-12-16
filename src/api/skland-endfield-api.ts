@@ -35,6 +35,7 @@ export interface EndfieldCharacter {
 export interface EndfieldCardDetail extends Record<string, unknown> {
   base?: {
     roleId?: string
+    serverId?: string
     name?: string
     level?: number
     worldLevel?: number

@@ -103,7 +103,8 @@ export async function importEfData(
     nickname: target.nickname,
   },
 ): Promise<ImportOutcome> {
-  if (target.roleId !== destination.roleId || target.serverId !== destination.serverId) {
+  if (!target.roleId?.trim() || !target.serverId?.trim() ||
+      target.roleId !== destination.roleId || target.serverId !== destination.serverId) {
     const mismatch: SklandImportError = {
       game: 'endfield',
       stage: 'upload',

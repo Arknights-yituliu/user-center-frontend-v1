@@ -12,7 +12,7 @@ import {
   type AkOperatorVO,
 } from '../../api/user-center/ak-account-api'
 import {
-  getEfPlayerData,
+  loadEfProfileData,
   listEfAccounts,
   type EfAccount,
   type EfPlayerData,
@@ -29,6 +29,7 @@ import {
   toOperatorSaveItem,
   type RosterRow,
 } from '../../utils/operator-roster'
+import EndfieldProfileDialog from '../../components/EndfieldProfileDialog.vue'
 import OperatorRosterTable from '../../components/OperatorRosterTable.vue'
 import ConsoleState from '../components/ConsoleState.vue'
 import { akKey, akLabel, efKey } from '../game'
@@ -76,7 +77,7 @@ const details = useLoad<AkOperatorVO[] | EfPlayerData | null>(null, async () => 
   if (!archive) return null
   return archive.game === 'arknights'
     ? ((await getAkOperators(archive.data.akUid, archive.data.source)).data?.items ?? [])
-    : getEfPlayerData(archive.data.roleId, archive.data.serverId)
+    : loadEfProfileData(archive.data)
 })
 const operators = computed(() => (Array.isArray(details.data.value) ? details.data.value : []))
 const card = computed(() =>
@@ -152,10 +153,25 @@ watch(pageCount, (count) => {
   page.value = Math.min(page.value, count)
 })
 
+const profileDialog = ref<InstanceType<typeof EndfieldProfileDialog>>()
+
+function saveEfNote(target: EfAccount, note: string | null) {
+  archives.data.value = archives.data.value.map(item =>
+    item.game === 'endfield' && item.key === efKey(target)
+      ? { ...item, data: { ...item.data, note } }
+      : item,
+  )
+}
+
+async function afterEfDelete(target: EfAccount) {
+  archives.data.value = archives.data.value.filter(item => item.key !== efKey(target))
+  await archives.load()
+}
+
 function archiveLabel(archive: Archive): string {
   return archive.game === 'arknights'
     ? `${akLabel(archive.data)} · ${archive.data.channelName || archive.data.source}`
-    : `${archive.data.roleId} · ${archive.data.serverId || '默认服务器'}`
+    : `${archive.data.nickName || '终末地角色'} · ${archive.data.roleId} · 服务器 ${archive.data.serverId}`
 }
 
 function addArchive(): void {
@@ -328,8 +344,20 @@ function saveOperator(): void {
             ><button class="cc-btn" :disabled="busy" @click="deletePending = false">取消</button>
           </div>
         </template>
+        <template v-else-if="selected?.game === 'endfield'">
+          <p class="text-break">个人备注：{{ selected.data.note || '暂无' }}</p>
+          <div class="cc-toolbar">
+            <button class="cc-btn" @click="profileDialog?.open('note', selected.data)">
+              {{ selected.data.note ? '编辑备注' : '添加备注' }}
+            </button>
+            <button class="cc-btn cc-danger" @click="profileDialog?.open('delete', selected.data)">
+              删除游戏档案
+            </button>
+          </div>
+        </template>
       </div>
     </ConsoleState>
+    <EndfieldProfileDialog ref="profileDialog" @saved="saveEfNote" @deleted="afterEfDelete" />
     <div v-if="actionError || notice" class="cc-card-body">
       <p v-if="actionError" role="alert">{{ actionError }}</p>
       <p v-else role="status">{{ notice }}</p>

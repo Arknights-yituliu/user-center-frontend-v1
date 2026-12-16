@@ -98,7 +98,7 @@ const linkedSklandTarget = computed<LinkedSklandTarget | null>(() => {
   if (game === 'endfield') {
     const roleId = queryString(route.query.sklandRoleId)
     const serverId = queryString(route.query.sklandServerId)
-    if (!roleId) return null
+    if (!roleId || !serverId) return null
     return { game, roleId, serverId }
   }
   return null
