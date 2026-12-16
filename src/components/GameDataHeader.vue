@@ -3,8 +3,18 @@ import arknightsIcon from '../assets/ak.webp'
 import endfieldIcon from '../assets/ef.webp'
 
 const games = {
-  arknights: { title: '明日方舟', label: 'ARKNIGHTS', icon: arknightsIcon },
-  endfield: { title: '明日方舟：终末地', label: 'ARKNIGHTS: ENDFIELD', icon: endfieldIcon },
+  arknights: {
+    title: '明日方舟',
+    label: 'ARKNIGHTS',
+    subtitle: '维护明日方舟的干员数据',
+    icon: arknightsIcon,
+  },
+  endfield: {
+    title: '明日方舟：终末地',
+    label: 'ARKNIGHTS: ENDFIELD',
+    subtitle: '维护终末地的角色数据',
+    icon: endfieldIcon,
+  },
 }
 
 defineProps<{ game: keyof typeof games; titleId: string }>()
@@ -17,6 +27,7 @@ defineProps<{ game: keyof typeof games; titleId: string }>()
     <div>
       <p lang="en">{{ games[game].label }}</p>
       <h1 :id="titleId">{{ games[game].title }}</h1>
+      <span class="subtitle">{{ games[game].subtitle }}</span>
     </div>
   </header>
 </template>
@@ -60,7 +71,10 @@ defineProps<{ game: keyof typeof games; titleId: string }>()
   max-width: 74%;
   overflow: hidden;
   color: var(--wordmark);
-  font: 900 168px/1 'Arial Black', system-ui, sans-serif;
+  font:
+    900 168px/1 'Arial Black',
+    system-ui,
+    sans-serif;
   letter-spacing: 0;
   text-transform: capitalize;
   pointer-events: none;
@@ -87,6 +101,15 @@ h1 {
   font-weight: 700;
 }
 
+.subtitle {
+  display: block;
+  margin-top: 5px;
+  color: var(--site-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 @media (max-width: 700px) {
   .game-header {
     min-height: 96px;
@@ -108,6 +131,11 @@ h1 {
   }
 
   p {
+    font-size: 11px;
+  }
+
+  .subtitle {
+    margin-top: 3px;
     font-size: 11px;
   }
 }
