@@ -479,3 +479,18 @@ test('old responses or unavailable TTL keep the original hint', async () => {
     assert.equal(messages.at(-1).text, '请稍后再试')
   }
 })
+
+test('login device management accepts only the new public identifiers and protects the current device', async () => {
+  const current = { sessionId:'sid_' + 'a'.repeat(64), current:true,clientId:'web' }
+  const other = { sessionId:'sid_' + 'b'.repeat(64), current:false,clientId:'other' }
+  const { user, calls } = setupOAuth(undefined, true, undefined, [other,current])
+  const devices = await user.listLoginDevices()
+  assert.equal(devices[0].sessionId, current.sessionId)
+  await assert.rejects(user.kickLoginDevice(devices[0]))
+  await assert.rejects(user.kickLoginDevice({ sessionId:'old-session',current:false }))
+  await user.kickLoginDevice(devices[1])
+  assert.deepEqual(calls.map(call => call.url), ['/user/sessions','/user/sessions/' + other.sessionId + '/kick'])
+  assert.equal(calls[1].method, 'POST')
+  const old = setupOAuth(undefined,true,undefined,[{token:'legacy'}])
+  await assert.rejects(old.user.listLoginDevices())
+})

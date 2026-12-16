@@ -28,3 +28,17 @@ test('password mismatch blocks requests, successful change returns to login', as
   assert.deepEqual(sent,[['old','newpass']])
   assert.deepEqual(p.calls,['LOGIN'])
 })
+
+test('kicking another device refreshes the list once and cannot target the current device', async () => {
+  const sent = []
+  const p = dialog('Devices',['kick'],{
+    kicking:ref(false),pending:ref({current:true}),
+    kickLoginDevice:async target => sent.push(target.sessionId),
+    refresh:async () => sent.push('refresh'),
+  })
+  await p.kick()
+  assert.equal(sent.length,0)
+  p.pending.value = {current:false,sessionId:'other'}
+  await Promise.all([p.kick(),p.kick()])
+  assert.deepEqual(sent,['other','refresh'])
+})

@@ -338,3 +338,41 @@ async function finishAccountAction(url: string, data: Record<string, string>) {
 export function changePassword(oldPassword: string, newPassword: string) {
   return finishAccountAction('/user/password', { oldPassword, newPassword })
 }
+
+export interface LoginDevice {
+  sessionId: string
+  current: boolean
+  clientId?: string | null
+  loginTime?: string | null
+}
+
+export async function listLoginDevices(): Promise<LoginDevice[]> {
+  const { data } = await tclRequest<LoginDevice[]>({ url: '/user/sessions' })
+  if (
+    !Array.isArray(data) ||
+    data.some(
+      (item) => !/^sid_[0-9a-f]{64}$/.test(item?.sessionId) || typeof item.current !== 'boolean',
+    )
+  ) {
+    throw new Error('设备列表格式异常，请刷新后重试。')
+  }
+  return data
+    .map(({ sessionId, current, clientId, loginTime }) => ({
+      sessionId,
+      current,
+      clientId,
+      loginTime,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.current) - Number(a.current) ||
+        (b.loginTime || '').localeCompare(a.loginTime || ''),
+    )
+}
+
+export async function kickLoginDevice(device: LoginDevice) {
+  if (device.current !== false || !/^sid_[0-9a-f]{64}$/.test(device.sessionId)) {
+    throw new Error('请选择其他设备。')
+  }
+  await tclRequest({ method: 'POST', url: `/user/sessions/${device.sessionId}/kick` })
+}

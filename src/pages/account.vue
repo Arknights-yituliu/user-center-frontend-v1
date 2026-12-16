@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import AccountDevicesDialog from '../components/AccountDevicesDialog.vue'
 import AccountPasswordDialog from '../components/AccountPasswordDialog.vue'
 import AccountEmailDialog from '../components/AccountEmailDialog.vue'
 import { updateProfile, type TclProfileVO } from '../api/user-center/user-api'
@@ -16,6 +17,7 @@ const router = useRouter()
 const route = useRoute()
 const emailOpen = ref(false)
 const passwordOpen = ref(false)
+const devicesOpen = ref(false)
 watch(
   () => route.query.dialog,
   (dialog) => {
@@ -225,7 +227,8 @@ onMounted(() => {
             >修改密码<v-icon icon="mdi-chevron-right" size="18"
           /></span>
         </button>
-        <button class="account-row" type="button" @click="developing">
+        <AccountDevicesDialog v-model="devicesOpen" />
+        <button class="account-row" type="button" @click="devicesOpen = true">
           <span class="account-row-label"><v-icon icon="mdi-devices" size="18" />登录设备</span>
           <span class="account-row-action"><v-icon icon="mdi-chevron-right" size="18" /></span>
         </button>
