@@ -7,6 +7,7 @@ import { TCL_CLIENT_ID } from './client-id'
  * 对应后端《PAT接口文档》第 5 节「用户自助管理面」：
  * - `POST /user/pat`：用当前登录会话签发一枚 PAT（明文形如 `tlc_pat_<64位hex>`）
  * - `GET  /user/pat/list`：查询我签发的全部 PAT（含已过期记录）
+ * - `POST /user/pat/reset`：按 id 原子重置，沿用原签发时长
  * - `POST /user/pat/revoke`：按 id 撤销一条
  * - `POST /user/pat/revoke-all`：撤销本人名下全部 PAT
  *
@@ -133,6 +134,16 @@ export function listPats(): Promise<TclResponse<PatVO[]>> {
   return tclRequest<PatVO[]>({
     method: 'GET',
     url: '/user/pat/list',
+    token: getTclToken(),
+  })
+}
+
+/** 由服务端在同一事务内替换原记录，保留原应用、权限、档案和签发时长。 */
+export function resetPat(id: number): Promise<TclResponse<PatIssueVO>> {
+  return tclRequest<PatIssueVO>({
+    method: 'POST',
+    url: '/user/pat/reset',
+    data: { id },
     token: getTclToken(),
   })
 }

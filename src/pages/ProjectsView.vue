@@ -9,6 +9,7 @@ import {
   issuePat,
   listPats,
   matchesAkReadPatSource,
+  resetPat,
   revokePat,
   type PatPayload,
   type PatIssueVO,
@@ -405,12 +406,7 @@ async function confirmAction() {
   try {
     if (action === '重置') {
       if (original.scope.trim() !== connection.scopeCode || original.expiresInSeconds <= 0) return
-      const { data } = await issuePat({
-        name: original.name,
-        scope: original.scope,
-        payload: original.payload ?? undefined,
-        expiresIn: DEFAULT_TOKEN_EXPIRY,
-      })
+      const { data } = await resetPat(original.id)
       if (
         !Number.isSafeInteger(data?.id) ||
         pats.value.some((p) => p.id === data.id) ||
@@ -419,23 +415,21 @@ async function confirmAction() {
         data.scope?.trim() !== original.scope.trim() ||
         !matchesPatAccount(data, account, connection.scope)
       ) {
-        notice.value = '无法核实新 Token 的权限或档案，未撤销原 Token。请核对列表。'
+        notice.value = '重置响应异常，请核对刷新后的 Token 列表。'
         await loadPats()
         return
       }
       replacement = data.id
+    } else {
+      await revokePat(original.id)
     }
-    await revokePat(original.id)
     visibleTokenId.value = replacement ?? null
     await loadPats()
     if (
       tokenStatus.value !== 'ready' ||
       pats.value.some((p) => p.id === original.id && p.expiresInSeconds > 0)
     ) {
-      notice.value =
-        replacement === undefined
-          ? '无法确认原 Token 已失效，请刷新列表核对。'
-          : '新 Token 已生成，但旧 Token 可能仍然有效，请核对列表。'
+      notice.value = '无法确认原 Token 已失效，请刷新列表核对。'
       return
     }
     if (
@@ -446,11 +440,12 @@ async function confirmAction() {
       return
     }
     createMessage({ text: `Token 已${action}`, type: 'success' })
-  } catch {
-    if (replacement !== undefined) {
-      notice.value =
-        '新 Token 已生成，但未确认旧 Token 已撤销。两者可能同时有效，请核对后撤销旧 Token。'
-      createMessage({ text: notice.value, type: 'warning' })
+  } catch (error) {
+    if (action === '重置') {
+      visibleTokenId.value = null
+      notice.value = (error as { code?: number })?.code === 90019
+        ? '原 Token 已失效或不可重置，请核对列表。'
+        : '未能确认重置结果，请先核对 Token 列表，避免重复操作。'
     }
     await loadPats()
   } finally {
@@ -754,7 +749,7 @@ onMounted(() => {
             <p>{{ pending.connection.name }} · {{ maskedCommonToken(pending.connection) }}</p>
             <p>权限：{{ scopeLabel(pending.connection.scopes) }}</p>
             <p v-if="pending.action === '重置'" class="mt-4">
-              新 Token 自重置起有效 180 天。原 Token 撤销后，使用它的工具需要更新 Token。
+              新 Token 从重置时起沿用原签发时长。重置成功后原 Token 立即失效，请同步更新使用它的工具。
             </p>
             <p v-else class="mt-4">
               撤销后，所有使用此 Token 的工具将失去上述权限。此操作无法撤回。

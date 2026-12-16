@@ -60,50 +60,54 @@ const projects = loadPageLogic('ProjectsView', [
   'scopeLabel',
 ], { matchesAkReadPatSource })
 
-for (const scenario of ['success', 'issue failure', 'revoke failure', 'wrong server', 'multi-scope', 'list failure']) {
+for (const scenario of ['success', 'expired', 'lost response', 'revoke', 'wrong server', 'multi-scope', 'list failure']) {
   test(`project reset targets only the confirmed record: ${scenario}`, async () => {
     const scope = 'endfield-data.read'
     const account = { project: projects.inferProject({ scope }), gameUid: '42', serverId: '2' }
     const records = [1, 2].map(id => ({
-      id, name: `tool${id}`, token: `mock${id}`, expiresInSeconds: 60,
+      id, clientId, name: `tool${id}`, token: `mock${id}`, expiresInSeconds: 60,
       scope: scenario === 'multi-scope' ? `${scope},endfield-data.write` : scope,
       payload: { game_uid: '42', server_id: '2' },
     }))
     const calls = [], messages = []
     const pending = { value: null }, notice = { value: '' }, tokenStatus = { value: 'ready' }
-    const page = loadPageLogic('ProjectsView', ['requestAction', 'confirmAction', 'loadPats', 'DEFAULT_TOKEN_EXPIRY'], {
+    const visibleTokenId = { value: null }
+    const page = loadPageLogic('ProjectsView', ['requestAction', 'confirmAction', 'loadPats'], {
       pending, notice, tokenStatus, busy: { value: false }, isLoggedIn: { value: true },
       canManage: { get value() { return tokenStatus.value === 'ready' } },
-      visibleTokenId: { value: null }, pats: { value: [...records] }, matchesPatAccount: projects.matchesPatAccount,
+      visibleTokenId, pats: { value: [...records] }, matchesPatAccount: projects.matchesPatAccount,
       createMessage: msg => messages.push(msg.type),
-      listPats: async () => ({ data: scenario === 'list failure' ? null : records }),
-      issuePat: async params => {
-        calls.push('issue')
-        assert.equal(params.name, 'tool2')
-        assert.equal(params.expiresIn, 180 * 86400)
-        assert.equal(params.scope, scope)
-        assert.deepEqual(params.payload, records[1].payload)
-        if (scenario === 'issue failure') throw new Error()
+      listPats: async () => {
+        calls.push('list')
+        return { data: scenario === 'list failure' ? null : records }
+      },
+      issuePat: () => calls.push('issue'),
+      resetPat: async id => {
+        calls.push(['reset', id])
+        if (scenario === 'expired') throw { code: 90019 }
         const data = { ...records[1], id: 3, token: 'new' }
         if (scenario === 'wrong server') data.payload = { game_uid: '42', server_id: '3' }
-        records.push(data)
+        records.splice(1, 1, data)
+        if (scenario === 'lost response') throw new Error('timeout')
         return { data }
       },
       revokePat: async id => {
-        calls.push(id)
-        if (scenario === 'revoke failure') throw new Error()
+        calls.push(['revoke', id])
         records.splice(records.findIndex(r => r.id === id), 1)
       },
     })
     if (scenario === 'list failure') await page.loadPats()
-    page.requestAction('重置', account, projects.toConnections(account, records)[1])
-    assert.deepEqual(calls, [])
+    const revoke = scenario === 'revoke'
+    const connection = projects.toConnections(account, records)[1]
+    page.requestAction(revoke ? '撤销' : '重置', account, connection)
     await page.confirmAction()
-    if (['multi-scope', 'list failure'].includes(scenario)) assert.deepEqual(calls, [])
-    else if (['wrong server', 'issue failure'].includes(scenario)) assert.deepEqual(calls, ['issue'])
-    else assert.deepEqual(calls, ['issue', 2])
-    if (scenario === 'revoke failure') assert.match(notice.value, /同时有效/)
-    assert.equal(messages.includes('success'), scenario === 'success')
+    if (scenario === 'multi-scope') assert.deepEqual(calls, [])
+    else if (scenario === 'list failure') assert.deepEqual(calls, ['list'])
+    else assert.deepEqual(calls, [[revoke ? 'revoke' : 'reset', 2], 'list'])
+    if (scenario === 'expired') assert.match(notice.value, /失效/)
+    if (scenario === 'lost response') assert.match(notice.value, /核对/)
+    assert.equal(visibleTokenId.value, scenario === 'success' ? 3 : null)
+    assert.equal(messages.includes('success'), scenario === 'success' || revoke)
   })
 }
 
