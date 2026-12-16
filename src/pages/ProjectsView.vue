@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
+import GameArchiveLogin from '../components/GameArchiveLogin.vue'
+import '../assets/css/game-archives.css'
 import { getTclToken } from '../api/user-center/request'
 import {
   issuePat,
@@ -9,6 +11,7 @@ import {
   matchesAkReadPatSource,
   revokePat,
   type PatPayload,
+  type PatIssueVO,
   type PatVO,
 } from '../api/user-center/pat-api'
 import { listAkAccounts, type AkAccountVO } from '../api/user-center/ak-account-api'
@@ -100,14 +103,19 @@ const commonDataProjects: CommonProject[] = [
 /** 当前展开明文的令牌：按记录 id 定位，避免同一档多条记录（含过期）互相影响 */
 const visibleTokenId = ref<number | null>(null)
 const isLoggedIn = ref(Boolean(getTclToken()))
-const tokensLoading = ref(false)
-const accountsLoading = ref(false)
+const tokenStatus = ref<'loading' | 'ready' | 'failed'>('loading')
+const accountsLoading = ref(true)
+const accountErrors = ref<string[]>([])
+const notice = ref('')
+const pending = ref<{
+  action: '重置' | '撤销'
+  account: CommonAccount
+  connection: CommonTokenConnection
+} | null>(null)
+const busy = ref(false)
+const canManage = computed(() => isLoggedIn.value && tokenStatus.value === 'ready' && !busy.value)
 /** 仅显示未过期令牌，默认开启；关闭后连过期记录一起展示 */
 const onlyUnexpired = ref(true)
-/** 正在签发的档位标识（账号键-档位），用于按钮禁用与防重复提交 */
-const signingKey = ref<string | null>(null)
-/** 正在吊销的档位标识 */
-const revokingKey = ref<string | null>(null)
 
 /** 后端 PAT 原始列表：卡片上的令牌全部由它派生，不在前端伪造 */
 const pats = ref<PatVO[]>([])
@@ -122,8 +130,16 @@ const accountCards = computed<CommonAccount[]>(() =>
   })),
 )
 
+const groups = computed(() =>
+  commonDataProjects.map((project) => ({
+    ...project,
+    icon: project.id === 'arknights' ? arknightsIcon : endfieldIcon,
+    accounts: accountCards.value.filter((account) => account.project.id === project.id),
+  })),
+)
+
 /** 推断一条令牌属于哪个游戏项目：优先 payload.game_name，其次按 scope 覆盖关系 */
-function inferProject(pat: PatVO): CommonProject | undefined {
+function inferProject(pat: PatIssueVO): CommonProject | undefined {
   const gameName = (pat.payload?.game_name || '').trim()
   const named = commonDataProjects.find((project) => project.name === gameName)
   if (named) return named
@@ -135,7 +151,11 @@ function inferProject(pat: PatVO): CommonProject | undefined {
 }
 
 /** 同角色不同服务器、不同游戏的相同 UID 均不能混用令牌。 */
-function matchesPatAccount(pat: PatVO, account: CommonAccount, scope: CommonTokenScope): boolean {
+function matchesPatAccount(
+  pat: PatIssueVO,
+  account: CommonAccount,
+  scope: CommonTokenScope,
+): boolean {
   const gameUid = (pat.payload?.game_uid || '').trim()
   if (!gameUid || gameUid !== account.gameUid.trim()) return false
   if (inferProject(pat)?.id !== account.project.id) return false
@@ -175,11 +195,6 @@ function toConnections(account: CommonAccount, records: PatVO[]): CommonTokenCon
     }
   }
   return connections
-}
-
-/** 档位唯一键 */
-function tokenKey(account: CommonAccount, scope: CommonTokenScope): string {
-  return `${account.id}-${scope}`
 }
 
 /** 取某档当前仍有效的令牌（已过期的视为没有，可重新生成） */
@@ -288,13 +303,20 @@ async function loadAccounts(): Promise<void> {
   if (!isLoggedIn.value) return
   accountsLoading.value = true
   try {
-    const [akResponse, efAccounts] = await Promise.all([listAkAccounts(), listEfAccounts()])
-    accountBases.value = buildAccounts(akResponse.data || [], efAccounts)
-  } catch (error) {
-    const tclError = error as { code?: number } | null
-    if (tclError && (tclError.code === 80001 || tclError.code === 80002)) {
-      isLoggedIn.value = false
+    const [ak, ef] = await Promise.allSettled([listAkAccounts(), listEfAccounts()])
+    for (const result of [ak, ef]) {
+      if (result.status === 'rejected' && [80001, 80002].includes(result.reason?.code))
+        isLoggedIn.value = false
     }
+    const akList = ak.status === 'fulfilled' ? ak.value.data : null
+    const efList = ef.status === 'fulfilled' ? ef.value : null
+    accountErrors.value = []
+    if (!Array.isArray(akList)) accountErrors.value.push('arknights')
+    if (!Array.isArray(efList)) accountErrors.value.push('endfield')
+    accountBases.value = buildAccounts(
+      Array.isArray(akList) ? akList : [],
+      Array.isArray(efList) ? efList : [],
+    )
   } finally {
     accountsLoading.value = false
   }
@@ -303,18 +325,20 @@ async function loadAccounts(): Promise<void> {
 /** 拉取我的 PAT 列表，卡片上的令牌由 computed 按 payload 归位 */
 async function loadPats(): Promise<void> {
   if (!isLoggedIn.value) return
-  tokensLoading.value = true
+  tokenStatus.value = 'loading'
   try {
     const response = await listPats()
-    pats.value = response.data || []
+    if (!Array.isArray(response.data)) throw new Error('Token 列表格式异常')
+    pats.value = response.data
+    tokenStatus.value = 'ready'
   } catch (error) {
+    tokenStatus.value = 'failed'
+    pats.value = []
     const tclError = error as { code?: number } | null
     if (tclError && (tclError.code === 80001 || tclError.code === 80002)) {
       isLoggedIn.value = false
       createMessage({ text: '登录已失效，请重新登录', type: 'warning' })
     }
-  } finally {
-    tokensLoading.value = false
   }
 }
 
@@ -334,15 +358,10 @@ function buildPayload(account: CommonAccount): PatPayload {
   }
 }
 
-/**
- * 签发 PAT（POST /user/pat）
- * 已存在时按「重置」处理：先签新的，成功后再吊销旧的，避免中途失败导致无可用令牌
- */
 async function generateCommonToken(account: CommonAccount, scope: CommonTokenScope): Promise<void> {
-  const key = tokenKey(account, scope)
-  if (signingKey.value) return
-  const previous = findActiveConnection(account, scope)
-  signingKey.value = key
+  if (!canManage.value || hasCommonToken(account, scope)) return
+  busy.value = true
+  notice.value = ''
   try {
     const response = await issuePat({
       expiresIn: DEFAULT_TOKEN_EXPIRY,
@@ -350,43 +369,100 @@ async function generateCommonToken(account: CommonAccount, scope: CommonTokenSco
       scope: account.project.scopeCodes[scope],
       payload: buildPayload(account),
     })
-    if (previous) {
-      await revokePat(previous.id).catch(() => undefined)
-    }
     await loadPats()
     visibleTokenId.value = response.data?.id ?? null
     createMessage({
-      text: `${account.title}${commonTokenMeta[scope].label}已${previous ? '重置' : '生成'}`,
+      text: `${account.title}${commonTokenMeta[scope].label}已生成`,
       type: 'success',
     })
   } catch {
     // 业务错误（scope 超范围、payload 不合法等）由 tclRequest 统一提示
   } finally {
-    signingKey.value = null
+    busy.value = false
   }
 }
 
-/** 吊销令牌（POST /user/pat/revoke，按记录 id），立即失效并从列表移除 */
-async function revokeCommonToken(
+function requestAction(
+  action: '重置' | '撤销',
   account: CommonAccount,
   connection: CommonTokenConnection,
-): Promise<void> {
-  if (revokingKey.value) return
-  revokingKey.value = tokenKey(account, connection.scope)
+) {
+  if (!canManage.value) return
+  if (action === '重置' && connection.scopes.trim() !== connection.scopeCode) {
+    createMessage({ text: '通用或多权限 Token 暂不支持快捷重置，原 Token 未变更', type: 'warning' })
+    return
+  }
+  pending.value = { action, account, connection }
+}
+
+async function confirmAction() {
+  if (!canManage.value || !pending.value) return
+  const { action, connection, account } = pending.value
+  const original = pats.value.find((record) => record.id === connection.id)
+  pending.value = null
+  if (
+    !original ||
+    !Number.isSafeInteger(original.id) ||
+    original.scope !== connection.scopes ||
+    !matchesPatAccount(original, account, connection.scope)
+  )
+    return
+  busy.value = true
+  notice.value = ''
+  let replacement: number | undefined
   try {
-    await revokePat(connection.id)
-    if (visibleTokenId.value === connection.id) {
-      visibleTokenId.value = null
+    if (action === '重置') {
+      if (original.scope.trim() !== connection.scopeCode || original.expiresInSeconds <= 0) return
+      const { data } = await issuePat({
+        name: original.name,
+        scope: original.scope,
+        payload: original.payload ?? undefined,
+        expiresIn: DEFAULT_TOKEN_EXPIRY,
+      })
+      if (
+        !Number.isSafeInteger(data?.id) ||
+        pats.value.some((p) => p.id === data.id) ||
+        !data.token ||
+        data.token === original.token ||
+        data.scope?.trim() !== original.scope.trim() ||
+        !matchesPatAccount(data, account, connection.scope)
+      ) {
+        notice.value = '无法核实新 Token 的权限或档案，未撤销原 Token。请核对列表。'
+        await loadPats()
+        return
+      }
+      replacement = data.id
+    }
+    await revokePat(original.id)
+    visibleTokenId.value = replacement ?? null
+    await loadPats()
+    if (
+      tokenStatus.value !== 'ready' ||
+      pats.value.some((p) => p.id === original.id && p.expiresInSeconds > 0)
+    ) {
+      notice.value =
+        replacement === undefined
+          ? '无法确认原 Token 已失效，请刷新列表核对。'
+          : '新 Token 已生成，但旧 Token 可能仍然有效，请核对列表。'
+      return
+    }
+    if (
+      replacement !== undefined &&
+      !pats.value.some((p) => p.id === replacement && p.expiresInSeconds > 0)
+    ) {
+      notice.value = '列表中未找到有效的新 Token，请刷新核对。'
+      return
+    }
+    createMessage({ text: `Token 已${action}`, type: 'success' })
+  } catch {
+    if (replacement !== undefined) {
+      notice.value =
+        '新 Token 已生成，但未确认旧 Token 已撤销。两者可能同时有效，请核对后撤销旧 Token。'
+      createMessage({ text: notice.value, type: 'warning' })
     }
     await loadPats()
-    createMessage({
-      text: `${account.title}${commonTokenMeta[connection.scope].label}已撤销`,
-      type: 'success',
-    })
-  } catch {
-    // 业务错误由 tclRequest 统一提示
   } finally {
-    revokingKey.value = null
+    busy.value = false
   }
 }
 
@@ -417,16 +493,6 @@ function remainingText(seconds: number): string {
   return `剩余 ${Math.max(1, Math.floor(seconds / 60))} 分钟`
 }
 
-/** 某档是否正在签发 */
-function isSigning(account: CommonAccount, scope: CommonTokenScope): boolean {
-  return signingKey.value === tokenKey(account, scope)
-}
-
-/** 某档是否正在吊销 */
-function isRevoking(account: CommonAccount, scope: CommonTokenScope): boolean {
-  return revokingKey.value === tokenKey(account, scope)
-}
-
 /** 切换某条令牌明文的显示 / 隐藏 */
 function toggleTokenVisibility(connection: CommonTokenConnection): void {
   visibleTokenId.value = isTokenVisible(connection) ? null : connection.id
@@ -452,7 +518,7 @@ onMounted(() => {
     <SecondaryPageHeader
       title-id="projects-title"
       kicker="PROJECTS"
-      title-a="授权控制面板"
+      title-a="Token/授权管理"
       description="管理各个工具对数据的访问"
     >
       <template #visual>
@@ -468,184 +534,262 @@ onMounted(() => {
       </template>
     </SecondaryPageHeader>
 
-    <section class="project-section" aria-labelledby="common-data-management-title">
+    <GameArchiveLogin v-if="!isLoggedIn">登录后管理 Token</GameArchiveLogin>
+    <template v-else>
       <div class="project-section-title-row">
-        <h2 id="common-data-management-title" class="project-section-title">通用数据管理</h2>
         <label class="token-filter">
           <input v-model="onlyUnexpired" type="checkbox" />
           仅显示未过期
         </label>
-        <RouterLink class="project-visit-button" to="/gamedata/arknights">
-          通用数据维护
-          <v-icon icon="mdi-arrow-top-right" size="16"></v-icon>
+        <RouterLink class="project-visit-button" to="/projects/pat">
+          <v-icon icon="mdi-key-plus" size="16" />签发 PAT
+          <v-icon icon="mdi-arrow-top-right" size="16" />
         </RouterLink>
-        <RouterLink class="project-visit-button" to="/gamedata-import?tab=skland">
-          森空岛数据同步
-          <v-icon icon="mdi-cloud-sync-outline" size="16"></v-icon>
-        </RouterLink>
-        <RouterLink class="project-visit-button" to="/read-token-test"> 测试读取 Token </RouterLink>
       </div>
-      <div class="project-grid" aria-label="游戏档案连接列表">
-        <article
-          v-for="account in accountCards"
-          :key="account.id"
-          class="project-card project-card-token project-card-common"
-          :class="{ 'project-card-arknights': account.project.id === 'arknights' }"
+      <v-alert v-if="notice" class="mt-4" type="warning" variant="tonal">{{ notice }}</v-alert>
+      <div v-if="tokenStatus === 'failed'" class="content-empty" role="alert">
+        Token 列表加载失败
+        <button class="secondary-button" :disabled="busy" @click="loadPats">重新加载</button>
+      </div>
+      <div v-if="accountsLoading" class="content-empty">正在加载档案…</div>
+      <template v-else>
+        <section
+          v-for="group in groups"
+          :key="group.id"
+          class="project-section"
+          :aria-label="group.name"
         >
-          <div class="project-sidebar">
-            <div class="project-info">
-              <div class="project-identity">
-                <div class="project-game">
-                  <div class="project-icon">
-                    <img
-                      class="project-icon-image"
-                      :src="account.icon"
-                      alt=""
-                      width="56"
-                      height="56"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <span v-if="account.project.id === 'arknights'">{{ account.project.name }}</span>
-                </div>
-                <div v-if="account.project.id === 'arknights'" class="arknights-account-heading">
-                  <h2>UID {{ account.title }}<template v-if="account.channelName"> · {{ account.channelName }}</template></h2>
-                  <span>{{ account.nickName || 'no data' }}</span>
-                  <span>{{ account.subtitle }}</span>
-                </div>
-                <div v-else class="project-identity-copy" :style="projectNameStyle(account.title)">
-                  <p>
-                    {{ account.project.name }} · UID
-                  </p>
-                  <h2>{{ account.title }}</h2>
-                  <span class="project-identity-subtitle">{{ account.subtitle }}</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="project-actions">
-              <div v-if="!isLoggedIn" class="common-token-group">
-                <RouterLink class="secondary-button" :to="{ name: 'LOGIN' }">
-                  <v-icon icon="mdi-login-variant" size="16"></v-icon>
-                  登录后管理
-                </RouterLink>
-              </div>
-              <div v-else class="common-token-group">
-                <button
-                  v-for="scope in commonTokenScopes"
-                  v-show="!hasCommonToken(account, scope)"
-                  :key="scope"
-                  class="primary-button"
-                  type="button"
-                  :disabled="isSigning(account, scope)"
-                  @click="generateCommonToken(account, scope)"
-                >
-                  <v-icon icon="mdi-key-plus" size="16"></v-icon>
-                  {{ isSigning(account, scope) ? '签发中…' : commonTokenMeta[scope].buttonLabel }}
-                </button>
-              </div>
-            </div>
+          <div class="project-section-title-row">
+            <img :src="group.icon" width="28" height="28" alt="" />
+            <h2 class="project-section-title">{{ group.name }}</h2>
+            <small v-if="!accountErrors.includes(group.id)"
+              >{{ group.accounts.length }} 份档案</small
+            >
+            <RouterLink
+              v-if="group.accounts.length"
+              class="project-visit-button"
+              :to="`/gamedata/${group.id}`"
+              >管理游戏数据</RouterLink
+            >
           </div>
-
-          <div class="project-content">
-            <div v-if="tokensLoading || accountsLoading" class="content-empty">
-              <span>正在加载…</span>
-            </div>
-            <div v-else-if="!isLoggedIn" class="content-empty">
-              <span>登录后可查看与管理 Token</span>
-            </div>
-            <div v-else-if="!visibleConnections(account).length" class="content-empty">
-              <span v-if="account.tokenConnections.length">
-                暂无未过期的 Token（已隐藏过期记录）
-              </span>
-              <span v-else>暂无已生成的 Token</span>
-            </div>
-            <div v-else class="content-list">
-              <div
-                v-for="connection in visibleConnections(account)"
-                :key="connection.id"
-                class="content-item content-item-token"
-                :class="{ 'content-item-expired': connection.expiresInSeconds <= 0 }"
-              >
-                <div class="content-item-main">
-                  <v-icon
-                    class="content-item-icon"
-                    :icon="
-                      connection.expiresInSeconds > 0 ? 'mdi-key-chain-variant' : 'mdi-key-outline'
-                    "
-                    size="18"
-                  ></v-icon>
-                  <div class="content-item-copy">
-                    <span class="content-item-name" :title="connection.name">
-                      {{ connection.name || commonTokenMeta[connection.scope].label }}
-                    </span>
-                    <span class="content-item-meta" :title="connection.scopes">
-                      {{ scopeLabel(connection.scopes) }} ·
-                      {{ remainingText(connection.expiresInSeconds) }}
-                    </span>
-                    <code>
-                      {{
-                        isTokenVisible(connection)
-                          ? connection.token
-                          : maskedCommonToken(connection)
-                      }}
-                    </code>
+          <div v-if="accountErrors.includes(group.id)" class="content-empty">
+            档案加载失败，请刷新页面
+          </div>
+          <div v-else-if="!group.accounts.length" class="content-empty archive-empty">
+            <span>暂无档案</span>
+            <RouterLink class="project-visit-button" :to="`/gamedata/${group.id}`"
+              >管理游戏数据</RouterLink
+            >
+            <RouterLink class="project-visit-button" to="/gamedata-import">数据导入</RouterLink>
+          </div>
+          <div v-else class="project-grid">
+            <article
+              v-for="account in group.accounts"
+              :key="account.id"
+              class="project-card project-card-token project-card-common"
+              :class="{ 'project-card-arknights': account.project.id === 'arknights' }"
+            >
+              <div class="project-sidebar">
+                <div class="project-info">
+                  <div class="project-identity">
+                    <div class="project-game">
+                      <div class="project-icon">
+                        <img
+                          class="project-icon-image"
+                          :src="account.icon"
+                          alt=""
+                          width="56"
+                          height="56"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <span v-if="account.project.id === 'arknights'">{{
+                        account.project.name
+                      }}</span>
+                    </div>
+                    <div
+                      v-if="account.project.id === 'arknights'"
+                      class="arknights-account-heading"
+                    >
+                      <h2>
+                        UID {{ account.title
+                        }}<template v-if="account.channelName">
+                          · {{ account.channelName }}</template
+                        >
+                      </h2>
+                      <span>{{ account.nickName || 'no data' }}</span>
+                      <span>{{ account.subtitle }}</span>
+                    </div>
+                    <div
+                      v-else
+                      class="project-identity-copy"
+                      :style="projectNameStyle(account.title)"
+                    >
+                      <p>{{ account.project.name }} · UID</p>
+                      <h2>{{ account.title }}</h2>
+                      <span class="project-identity-subtitle">{{ account.subtitle }}</span>
+                    </div>
                   </div>
                 </div>
-                <div class="content-item-actions">
-                  <button
-                    class="icon-button"
-                    type="button"
-                    :aria-label="isTokenVisible(connection) ? '隐藏 Token' : '显示 Token'"
-                    :title="isTokenVisible(connection) ? '隐藏 Token' : '显示 Token'"
-                    @click="toggleTokenVisibility(connection)"
-                  >
-                    <v-icon
-                      :icon="isTokenVisible(connection) ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
-                      size="16"
-                    ></v-icon>
-                  </button>
-                  <button
-                    class="icon-button"
-                    type="button"
-                    aria-label="复制 Token"
-                    title="复制 Token"
-                    @click="copyCommonToken(connection)"
-                  >
-                    <v-icon icon="mdi-content-copy" size="16"></v-icon>
-                  </button>
-                  <button
-                    v-if="connection.expiresInSeconds > 0"
-                    class="icon-button"
-                    type="button"
-                    aria-label="重置 Token"
-                    title="重置 Token"
-                    :disabled="isSigning(account, connection.scope)"
-                    @click="generateCommonToken(account, connection.scope)"
-                  >
-                    <v-icon icon="mdi-autorenew" size="16"></v-icon>
-                  </button>
-                  <button
-                    class="icon-button icon-button-danger"
-                    type="button"
-                    aria-label="撤销 Token"
-                    title="撤销 Token"
-                    :disabled="isRevoking(account, connection.scope)"
-                    @click="revokeCommonToken(account, connection)"
-                  >
-                    <v-icon icon="mdi-key-remove" size="16"></v-icon>
-                  </button>
+
+                <div class="project-actions">
+                  <div class="common-token-group">
+                    <button
+                      v-for="scope in commonTokenScopes"
+                      v-show="!hasCommonToken(account, scope)"
+                      :key="scope"
+                      class="primary-button"
+                      type="button"
+                      :disabled="!canManage"
+                      @click="generateCommonToken(account, scope)"
+                    >
+                      <v-icon icon="mdi-key-plus" size="16"></v-icon>
+                      {{ commonTokenMeta[scope].buttonLabel }}
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
+
+              <div class="project-content">
+                <div v-if="tokenStatus === 'loading'" class="content-empty">
+                  <span>正在加载…</span>
+                </div>
+                <div v-else-if="tokenStatus === 'failed'" class="content-empty">
+                  <span>Token 列表不可用</span>
+                </div>
+                <div v-else-if="!visibleConnections(account).length" class="content-empty">
+                  <span v-if="account.tokenConnections.length">
+                    暂无未过期的 Token（已隐藏过期记录）
+                  </span>
+                  <span v-else>暂无已生成的 Token</span>
+                </div>
+                <div v-else class="content-list">
+                  <div
+                    v-for="connection in visibleConnections(account)"
+                    :key="connection.id"
+                    class="content-item content-item-token"
+                    :class="{ 'content-item-expired': connection.expiresInSeconds <= 0 }"
+                  >
+                    <div class="content-item-main">
+                      <v-icon
+                        class="content-item-icon"
+                        :icon="
+                          connection.expiresInSeconds > 0
+                            ? 'mdi-key-chain-variant'
+                            : 'mdi-key-outline'
+                        "
+                        size="18"
+                      ></v-icon>
+                      <div class="content-item-copy">
+                        <span class="content-item-name" :title="connection.name">
+                          {{ connection.name || commonTokenMeta[connection.scope].label }}
+                        </span>
+                        <span class="content-item-meta" :title="connection.scopes">
+                          {{ scopeLabel(connection.scopes) }} ·
+                          {{ remainingText(connection.expiresInSeconds) }}
+                        </span>
+                        <code>
+                          {{
+                            isTokenVisible(connection)
+                              ? connection.token
+                              : maskedCommonToken(connection)
+                          }}
+                        </code>
+                      </div>
+                    </div>
+                    <div class="content-item-actions">
+                      <button
+                        class="icon-button"
+                        type="button"
+                        :aria-label="isTokenVisible(connection) ? '隐藏 Token' : '显示 Token'"
+                        :title="isTokenVisible(connection) ? '隐藏 Token' : '显示 Token'"
+                        @click="toggleTokenVisibility(connection)"
+                      >
+                        <v-icon
+                          :icon="
+                            isTokenVisible(connection) ? 'mdi-eye-off-outline' : 'mdi-eye-outline'
+                          "
+                          size="16"
+                        ></v-icon>
+                      </button>
+                      <button
+                        v-if="connection.expiresInSeconds > 0"
+                        class="icon-button"
+                        type="button"
+                        aria-label="复制 Token"
+                        title="复制 Token"
+                        @click="copyCommonToken(connection)"
+                      >
+                        <v-icon icon="mdi-content-copy" size="16"></v-icon>
+                      </button>
+                      <button
+                        v-if="connection.expiresInSeconds > 0"
+                        class="icon-button"
+                        type="button"
+                        aria-label="重置 Token"
+                        title="重置 Token"
+                        :disabled="!canManage"
+                        @click="requestAction('重置', account, connection)"
+                      >
+                        <v-icon icon="mdi-autorenew" size="16"></v-icon>
+                      </button>
+                      <button
+                        class="icon-button icon-button-danger"
+                        type="button"
+                        aria-label="撤销 Token"
+                        title="撤销 Token"
+                        :disabled="!canManage"
+                        @click="requestAction('撤销', account, connection)"
+                      >
+                        <v-icon icon="mdi-key-remove" size="16"></v-icon>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
           </div>
-        </article>
-      </div>
-    </section>
+        </section>
+      </template>
+      <v-dialog :model-value="!!pending" max-width="460" @update:model-value="pending = null">
+        <v-card v-if="pending" class="token-confirm">
+          <v-card-title>{{ pending.action }} Token？</v-card-title>
+          <v-card-text>
+            <p>
+              {{ pending.account.project.name }} · UID {{ pending.account.gameUid }} ·
+              {{ pending.account.subtitle }}
+            </p>
+            <p>{{ pending.connection.name }} · {{ maskedCommonToken(pending.connection) }}</p>
+            <p>权限：{{ scopeLabel(pending.connection.scopes) }}</p>
+            <p v-if="pending.action === '重置'" class="mt-4">
+              新 Token 自重置起有效 180 天。原 Token 撤销后，使用它的工具需要更新 Token。
+            </p>
+            <p v-else class="mt-4">
+              撤销后，所有使用此 Token 的工具将失去上述权限。此操作无法撤回。
+            </p>
+          </v-card-text>
+          <v-card-actions>
+            <v-btn @click="pending = null">取消</v-btn>
+            <v-btn color="error" :disabled="!canManage" @click="confirmAction"
+              >确认{{ pending.action }}</v-btn
+            >
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+    </template>
   </main>
 </template>
 
 <style scoped>
+.token-confirm {
+  overflow-wrap: anywhere;
+}
+.archive-empty {
+  flex-wrap: wrap;
+}
+.project-section-title-row > .project-visit-button {
+  margin-left: auto;
+}
 .projects-page {
   width: min(1120px, calc(100% - 64px));
   margin: 0 auto;

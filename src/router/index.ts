@@ -37,7 +37,7 @@ const router = createRouter({
       name: 'PROJECTS',
       component: ProjectsView,
       meta: {
-        title: '工具列表 · 酸橙云',
+        title: 'Token/授权管理 · 酸橙云',
         hideSidebar: true,
       },
     },
@@ -113,7 +113,13 @@ const router = createRouter({
       meta: { title: '游戏数据·终末地' },
     },
     {
-      // 数据导入：森空岛导入、JSON 导入与 PAT 签发
+      path: '/projects/pat',
+      name: 'PAT_ISSUE',
+      component: () => import('../pages/PatIssueView.vue'),
+      meta: { title: '签发 PAT', requiresAuth: true },
+    },
+    {
+      // 数据导入：森空岛导入、JSON 导入
       path: '/gamedata-import',
       name: 'GAME_DATA_IMPORT',
       component: () => import('../pages/GameDataImportView.vue'),
@@ -123,10 +129,11 @@ const router = createRouter({
       },
     },
     {
-      path: '/read-token-test',
+      path: '/developer/read-token-test',
+      alias: '/read-token-test',
       name: 'READ_TOKEN_TEST',
       component: () => import('../pages/ReadTokenTestView.vue'),
-      meta: { title: '读取 Token 测试' },
+      meta: { title: 'Token 读取测试' },
     },
     {
       // 原版项目入口：完整旧版站点统一挂在 /classic/ 下
@@ -435,6 +442,10 @@ router.beforeEach((to, from) => {
         hash: to.hash,
       }
     }
+  }
+
+  if (to.name === 'GAME_DATA_IMPORT' && [to.query.tab].flat()[0] === 'third-party') {
+    return { name: 'PAT_ISSUE', replace: true }
   }
 
   if (to.name === 'BIND_EMAIL') {

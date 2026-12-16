@@ -96,6 +96,15 @@ function selectTab(value: unknown): void {
       </template>
     </SecondaryPageHeader>
 
+    <div class="d-flex justify-end mt-4">
+      <v-btn
+        :to="{ name: 'READ_TOKEN_TEST' }"
+        variant="outlined"
+        prepend-icon="mdi-key-chain-variant"
+        append-icon="mdi-arrow-top-right"
+        class="text-none"
+      >Token 读取测试</v-btn>
+    </div>
     <div class="developer-tabs-wrap">
       <nav class="developer-tabs" role="tablist" aria-label="开发者中心功能">
         <button
@@ -200,7 +209,7 @@ function selectTab(value: unknown): void {
 
 .developer-tabs-wrap {
   overflow-x: auto;
-  margin-top: 28px;
+  margin-top: 16px;
   border-bottom: 1px solid var(--site-line);
   background: var(--site-surface);
 }

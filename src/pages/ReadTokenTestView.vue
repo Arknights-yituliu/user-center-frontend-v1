@@ -102,8 +102,8 @@ onBeforeUnmount(() => {
 
 <template>
   <v-container>
-    <h1>读取 Token 测试</h1>
-    <p><RouterLink to="/projects">返回工具列表生成 Token</RouterLink></p>
+    <h1>Token 读取测试</h1>
+    <p><RouterLink to="/developer">返回开发者中心</RouterLink></p>
     <p>粘贴对应游戏的读 Token，测试数据读取接口。下方直接展示完整返回 JSON。</p>
 
     <section v-for="item in tests" :key="item.game" :data-game="item.game">
@@ -153,6 +153,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+section code {
+  overflow-wrap: anywhere;
+}
+
 .read-token-game-title {
   display: flex;
   align-items: center;

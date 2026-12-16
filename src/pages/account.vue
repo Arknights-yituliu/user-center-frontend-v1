@@ -238,7 +238,7 @@ onMounted(() => {
         ></RouterLink>
         <RouterLink class="account-row" to="/projects"
           ><span class="account-row-label"
-            ><v-icon icon="mdi-key-outline" size="18" />个人访问令牌</span
+            ><v-icon icon="mdi-key-outline" size="18" />Token/授权管理</span
           ><span class="account-row-action"><v-icon icon="mdi-chevron-right" size="18" /></span
         ></RouterLink>
       </section>

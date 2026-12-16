@@ -73,7 +73,7 @@ const siteNavigation: NavigationItem[] = [
     ],
   },
   { to: '/gamedata-import', label: '数据导入', icon: 'mdi-database-import-outline' },
-  { key: 'projects', to: '/projects', label: '工具列表', icon: 'mdi-view-grid-outline' },
+  { key: 'projects', to: '/projects', label: 'Token/授权管理', icon: 'mdi-view-grid-outline' },
   { to: '/user-guide', label: '用户指南', icon: 'mdi-book-open-variant-outline' },
   { to: '/developer', label: '开发者中心', icon: 'mdi-console-line' },
   { to: '/console', label: '控制台', icon: 'mdi-view-dashboard-outline' },

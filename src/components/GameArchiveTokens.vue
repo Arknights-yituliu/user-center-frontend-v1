@@ -104,7 +104,7 @@ async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
       </div>
     </template>
     <RouterLink class="operator-account-action operator-account-action-link" to="/projects">
-      前往授权管理设置 Token
+      前往 Token/授权管理
     </RouterLink>
   </div>
 </template>
