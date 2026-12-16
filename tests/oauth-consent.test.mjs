@@ -13,7 +13,12 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-async function openConsent(confirmConsent, initialScopes = ['user.read'], grantedScopes = []) {
+async function openConsent(
+  confirmConsent,
+  initialScopes = ['user.read'],
+  grantedScopes = [],
+  options = {},
+) {
   const redirects = []
   let load
   const modules = {
@@ -24,16 +29,24 @@ async function openConsent(confirmConsent, initialScopes = ['user.read'], grante
         load = callback
       },
     },
-    'vue-router': { useRouter: () => ({ replace() {} }) },
-    '../api/user-center/request': { clearTclTmpToken() {} },
+    'vue-router': { useRouter: () => ({ replace: (to) => redirects.push(to) }) },
+    '../api/user-center/request': {
+      clearTclTmpToken: () => {
+        options.temporary = ''
+      },
+      getTclTmpToken: () => options.temporary || '',
+      getTclToken: () => 'regular',
+    },
     '../api/user-center/user-api': {
-      getConsentInfo: async () => ({
-        data: {
-          grantedScopes: grantedScopes.map((code) => ({ code })),
-          scopes: initialScopes.map((code) => ({ code })),
-          selectableScopes: [{ code: 'user.read' }, { code: 'user.profile' }],
-        },
-      }),
+      getConsentInfo:
+        options.load ||
+        (async () => ({
+          data: {
+            grantedScopes: grantedScopes.map((code) => ({ code })),
+            scopes: initialScopes.map((code) => ({ code })),
+            selectableScopes: [{ code: 'user.read' }, { code: 'user.profile' }],
+          },
+        })),
       confirmConsent,
     },
     '../utils/message': { createMessage() {} },
@@ -56,7 +69,7 @@ async function openConsent(confirmConsent, initialScopes = ['user.read'], grante
 test('a scope validation error lets the user edit and retry the same confirmation', async () => {
   const submissions = []
   const callback = 'https://app.example.com/callback?code=auth-code'
-  const { state, redirects } = await openConsent(async (pendingId, approve, scopes) => {
+  const { state, redirects } = await openConsent(async (pendingId, approve, _token, scopes) => {
     submissions.push([pendingId, approve, scopes && Array.from(scopes)])
     if (submissions.length === 1) {
       throw { code: 90003, msg: '存在系统不支持的授权范围' }
@@ -82,7 +95,7 @@ test('a scope validation error lets the user edit and retry the same confirmatio
 test('initial scopes come from the confirmation snapshot and unchanged approval omits scopes', async () => {
   const submissions = []
   const { state } = await openConsent(
-    async (_pendingId, _approve, scopes) => {
+    async (_pendingId, _approve, _token, scopes) => {
       submissions.push(scopes)
       return { data: 'https://app.example.com/callback?code=auth-code' }
     },
@@ -99,7 +112,7 @@ test('initial scopes come from the confirmation snapshot and unchanged approval 
 test('an all default is shown as full selection and narrowing submits the chosen concrete scopes', async () => {
   const submissions = []
   const { state } = await openConsent(
-    async (_pendingId, _approve, scopes) => {
+    async (_pendingId, _approve, _token, scopes) => {
       submissions.push(scopes && Array.from(scopes))
       return { data: 'https://app.example.com/callback?code=auth-code' }
     },
@@ -127,4 +140,41 @@ test('an expired confirmation instructs the user to restart and prevents another
   assert.equal(state.submitError.value, '')
   await state.submit(true)
   assert.equal(submissions, 1)
+})
+
+test('consent uses the same temporary session for preview and decision across tabs', async () => {
+  const options = {
+    temporary: 'one',
+    load: async (id, token) => {
+      assert.equal(token, 'one')
+      return { data: { scopes: [] } }
+    },
+  }
+  const { state } = await openConsent(
+    async (id, approve, token) => {
+      assert.equal(approve, false)
+      assert.equal(token, 'one')
+      return { data: 'https://app.example.test/denied' }
+    },
+    [],
+    [],
+    options,
+  )
+  options.temporary = 'two'
+  await state.submit(false)
+  assert.equal(options.temporary, 'two')
+})
+
+test('consent reauthentication only forwards the pending ID to an internal route', async () => {
+  const options = {
+    temporary: 'expired',
+    load: async () => {
+      throw { code: 80001 }
+    },
+  }
+  const { redirects } = await openConsent(assert.fail, [], [], options)
+  assert.deepEqual(JSON.parse(JSON.stringify(redirects)), [
+    { name: 'OAUTH_LOGIN', query: { pending_id: 'pending-1' } },
+  ])
+  assert.equal(options.temporary, '')
 })

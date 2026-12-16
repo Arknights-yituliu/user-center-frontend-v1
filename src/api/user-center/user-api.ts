@@ -39,10 +39,31 @@ export interface TclLoginByEmailParams {
 }
 
 /** 登录参数（POST /auth/login） */
-export type TclLoginParams = TclLoginByPasswordParams | TclLoginByEmailParams
+export type TclLoginParams = (TclLoginByPasswordParams | TclLoginByEmailParams) & {
+  oauthTemporary?: boolean
+}
+
+/** 普通登录与 OAuth 登录使用相同的账号识别规则。 */
+export function loginParams(form: {
+  accountType: string
+  account: string
+  password: string
+  email: string
+  verificationCode: string
+}): TclLoginParams {
+  if (form.accountType === 'email') {
+    return { accountType: 'email', email: form.email, verificationCode: form.verificationCode }
+  }
+  return {
+    accountType: 'password',
+    password: form.password,
+    ...(form.account.includes('@') ? { email: form.account } : { userName: form.account }),
+  }
+}
 
 /** 注册参数（POST /auth/register，仅账号密码方式） */
 export interface TclRegisterParams {
+  oauthTemporary?: boolean
   registerType: 'password'
   userName: string
   email: string
@@ -54,6 +75,17 @@ export interface TclRegisterParams {
 /** OAuth 一次性票据（POST /oauth2/ticket） */
 export interface TclTicketVO {
   ticket: string
+  requires_consent: boolean
+}
+
+export interface OAuthAuthorizationParams {
+  response_type: 'code'
+  client_id: string
+  redirect_uri: string
+  scope?: string
+  state?: string
+  code_challenge?: string
+  code_challenge_method?: string
 }
 
 /**
@@ -102,13 +134,12 @@ export function register(params: TclRegisterParams): Promise<TclResponse<TclSess
   })
 }
 
-/**
- * 换取 OAuth 一次性票据（TCL POST /oauth2/ticket）
- * 用于 OAuth 授权回跳流程：携带 tcl_ticket 回跳 authorize 继续授权
- * @param token 指定会话 token（OAuth 安全登录/注册页的本次内存 token），不传则用本地会话
- */
-export function getOAuthTicket(token = ''): Promise<TclResponse<TclTicketVO>> {
-  return tclRequest<TclTicketVO>({ method: 'POST', url: '/oauth2/ticket', token })
+/** 仅为选定会话和当前授权请求签发一次性票据。 */
+export function getOAuthTicket(
+  token: string,
+  data: OAuthAuthorizationParams,
+): Promise<TclResponse<TclTicketVO>> {
+  return tclRequest<TclTicketVO>({ method: 'POST', url: '/oauth2/ticket', token, data })
 }
 
 /**
@@ -258,10 +289,14 @@ export interface ConsentInfoVO {
  * 确认页加载时调用：校验登录态并返回客户端名称与申请权限
  * @param pendingId 授权确认单 ID（authorize 302 携带）
  */
-export function getConsentInfo(pendingId: string): Promise<TclResponse<ConsentInfoVO>> {
+export function getConsentInfo(
+  pendingId: string,
+  token: string,
+): Promise<TclResponse<ConsentInfoVO>> {
   return tclRequest<ConsentInfoVO>({
     method: 'GET',
     url: `/oauth2/consent/info?pending_id=${encodeURIComponent(pendingId)}`,
+    token,
     silent: true,
   })
 }
@@ -276,11 +311,13 @@ export function getConsentInfo(pendingId: string): Promise<TclResponse<ConsentIn
 export function confirmConsent(
   pendingId: string,
   approve: boolean,
+  token: string,
   scopes?: string[],
 ): Promise<TclResponse<string>> {
   return tclRequest<string>({
     method: 'POST',
     url: '/oauth2/consent',
+    token,
     data: scopes ? { pending_id: pendingId, approve, scopes } : { pending_id: pendingId, approve },
     silent: true,
   })

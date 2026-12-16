@@ -1,10 +1,11 @@
 <script setup>
-import {onMounted, ref} from "vue";
+import {ref} from "vue";
 import '../../assets/css/account/login.v2.scss'
 import {createMessage} from "../../utils/message";
 import {useRoute, useRouter} from "vue-router";
-import {getTclToken, setTclSession} from "../../api/user-center/request";
-import {getOAuthTicket, login, sendEmailCode} from "../../api/user-center/user-api";
+import {setTclSession} from "../../api/user-center/request";
+import {login, loginParams, sendEmailCode} from "../../api/user-center/user-api";
+import {localReturnTo} from "../../composables/useOAuthLogin";
 
 /** 登录表单：accountType=password 时用 账号(邮箱或用户名)+密码；accountType=email 时用 邮箱+验证码 */
 const inputContent = ref({
@@ -25,72 +26,17 @@ const codeCountdown = ref(0)
 const router = useRouter()
 const route = useRoute()
 
-/** OAuth 授权回跳地址：authorize 未登录时会 302 到本页并携带 ?redirect=<authorize完整地址>，登录成功后换取一次性票据并回跳继续授权 */
-const oauthRedirect = ref("")
-/** 普通站内登录成功后的回跳地址，由登录守卫通过 ?returnTo= 传入 */
-const returnTo = ref("")
-
-/**
- * 登录成功后若处于 OAuth 授权回跳流程：
- * 1. 用刚登录的会话 token 调 POST /oauth2/ticket 换取一次性票据
- * 2. 携带 tcl_ticket 回跳 authorize（跨站票据方案，不依赖 Cookie，登录页与 TCL 不同域名也可用）
- */
-async function redirectIfOAuth() {
-    if (!oauthRedirect.value || !getTclToken()) {
-        return
-    }
-    try {
-        const resp = await getOAuthTicket()
-        const ticket = resp.data && resp.data.ticket
-        if (!ticket) {
-            createMessage({text: "换取登录票据失败：响应中无 ticket", type: "error"})
-            return
-        }
-        // 携带 tcl_ticket 回跳原 authorize 地址；replace 避免票据残留浏览器历史
-        const target = new URL(oauthRedirect.value)
-        // 清除旧参数，避免新旧票据值冲突
-        target.searchParams.delete("uc_ticket")
-        target.searchParams.set("tcl_ticket", ticket)
-        createMessage({text: "登录成功，已换取票据，正在回跳授权页…", type: "success"})
-        window.location.replace(target.toString())
-    } catch {
-        // 错误提示已在 tclRequest 内部统一弹出
-    }
-}
-
-onMounted(() => {
-    // 解析 OAuth 授权回跳参数（authorize 未登录时 302 带 ?redirect=<authorize地址> 跳到本页）
-    oauthRedirect.value = new URLSearchParams(window.location.search).get("redirect") || ""
-    const candidate = new URLSearchParams(window.location.search).get("returnTo") || ""
-    // 只接受站内绝对路径，避免把登录页变成外部跳转入口
-    returnTo.value = candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : ""
-    // 已有本地 TCL 会话且处于 OAuth 回跳流程：直接用现有会话换票回跳，无需再次手动登录
-    if (oauthRedirect.value && getTclToken()) {
-        redirectIfOAuth()
-    }
-})
-
-/** 跳转注册页：处于 OAuth 回跳流程时携带 redirect，供注册成功后回跳授权 */
-/** 跳转注册页与找回密码页：继续携带当前回跳上下文 */
-function buildAuthQuery() {
-  const query = {}
-  if (oauthRedirect.value) {
-    query.redirect = oauthRedirect.value
-  }
-  if (returnTo.value) {
-    query.returnTo = returnTo.value
-  }
-  return query
-}
+const returnTo = localReturnTo(route.query.returnTo)
+const query = returnTo ? {returnTo} : {}
 
 function toRegister() {
-  router.push({name: 'REGISTER', query: buildAuthQuery()})
+    router.push({name: 'REGISTER', query})
 }
 
-/** 跳转忘记密码页 */
 function toRetrieve() {
-  router.push({name: "RETRIEVE", query: buildAuthQuery()})
+    router.push({name: 'RETRIEVE', query})
 }
+
 /** 基础非空校验 */
 function checkField(value, label) {
     if (!value) {
@@ -137,11 +83,6 @@ async function sendVerificationCode() {
  */
 function handleLoginSuccess(data) {
     setTclSession(data.token, data.uid)
-
-    if (oauthRedirect.value) {
-        redirectIfOAuth()
-        return
-    }
     if (route.name === 'ACCOUNT_HOME' || route.path === '/account/home') {
         createMessage({type: 'success', text: '登录成功'})
         // 站内会话（OAUTH_TOKEN）由 /account/home 解析 OAuth 回调 ?token= 时建立，此处无需处理
@@ -150,9 +91,9 @@ function handleLoginSuccess(data) {
         }, 600)
         return
     }
-    createMessage({type: 'success', text: returnTo.value ? '登录成功，正在返回原页面' : '登录成功，即将转跳到首页'})
+    createMessage({type: 'success', text: returnTo ? '登录成功，正在返回原页面' : '登录成功，即将转跳到首页'})
     setTimeout(() => {
-        window.location.href = returnTo.value || '/'
+        window.location.href = returnTo || '/'
     }, 1500)
 }
 
@@ -179,21 +120,8 @@ async function toLogin() {
 
     loginLoading.value = true
     try {
-        // 密码登录：邮箱与用户名二选一；邮箱验证码登录：email + verificationCode
-        const payload = {accountType: form.accountType}
-        if (form.accountType === 'password') {
-            if (form.account.includes("@")) {
-                payload.email = form.account
-            } else {
-                payload.userName = form.account
-            }
-            payload.password = form.password
-        } else {
-            payload.email = form.email
-            payload.verificationCode = form.verificationCode
-        }
-        const resp = await login(payload)
-        handleLoginSuccess(resp.data || {})
+        const resp = await login(loginParams(form))
+        handleLoginSuccess(resp.data)
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
     } finally {

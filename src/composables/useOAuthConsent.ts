@@ -1,6 +1,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { clearTclTmpToken } from '../api/user-center/request'
+import { clearTclTmpToken, getTclTmpToken, getTclToken } from '../api/user-center/request'
 import { confirmConsent, getConsentInfo, type ConsentInfoVO } from '../api/user-center/user-api'
 import { createMessage } from '../utils/message'
 
@@ -17,6 +17,12 @@ function readConsentError(error: unknown) {
 export function useOAuthConsent() {
   const router = useRouter()
   const pendingId = new URLSearchParams(window.location.search).get('pending_id') || ''
+  // 预览和提交使用同一会话，防止其他标签页切换账号后改变确认身份。
+  const temporary = getTclTmpToken()
+  const token = temporary || getTclToken()
+  function clearTemporary() {
+    if (temporary && temporary === getTclTmpToken()) clearTclTmpToken()
+  }
   const consentInfo = ref<ConsentInfoVO | null>(null)
   const loading = ref(true)
   const submitting = ref(false)
@@ -57,9 +63,8 @@ export function useOAuthConsent() {
 
   function redirectToLogin(): void {
     createMessage({ text: '请先登录后再确认授权', type: 'warning' })
-    const { origin, pathname } = window.location
-    const redirect = `${origin}${pathname}?pending_id=${encodeURIComponent(pendingId)}`
-    void router.replace({ name: 'OAUTH_LOGIN', query: { redirect } })
+    clearTemporary()
+    void router.replace({ name: 'OAUTH_LOGIN', query: { pending_id: pendingId } })
   }
 
   async function loadConsentInfo(): Promise<void> {
@@ -68,7 +73,7 @@ export function useOAuthConsent() {
         errorMsg.value = '缺少授权确认单参数，请从第三方网站重新发起登录'
         return
       }
-      const { data } = await getConsentInfo(pendingId)
+      const { data } = await getConsentInfo(pendingId, token)
       consentInfo.value = data
       const base = new Set(data.scopes.map((item) => item.code))
       initialSelection = new Set(
@@ -79,10 +84,11 @@ export function useOAuthConsent() {
       selectedScopes.value = new Set(initialSelection)
     } catch (error) {
       const { code, msg } = readConsentError(error)
-      if (code === 80001) {
+      if (code === 80001 || code === 80002) {
         redirectToLogin()
         return
       }
+      if (code === 90011) clearTemporary()
       errorMsg.value = code === 90011 ? CONSENT_EXPIRED : msg || '无法加载授权信息，请稍后重试。'
     } finally {
       loading.value = false
@@ -105,9 +111,9 @@ export function useOAuthConsent() {
     submitting.value = true
     submitError.value = ''
     try {
-      const { data: redirectUrl } = await confirmConsent(pendingId, approve, scopes)
+      const { data: redirectUrl } = await confirmConsent(pendingId, approve, token, scopes)
       if (redirectUrl) {
-        clearTclTmpToken()
+        clearTemporary()
         window.location.replace(redirectUrl)
         return
       }
@@ -115,8 +121,9 @@ export function useOAuthConsent() {
     } catch (error) {
       const { code, msg } = readConsentError(error)
       if (code === 90011) {
+        clearTemporary()
         errorMsg.value = CONSENT_EXPIRED
-      } else if (code === 80001) {
+      } else if (code === 80001 || code === 80002) {
         redirectToLogin()
       } else {
         submitError.value = msg || '授权提交失败，请稍后重试。'

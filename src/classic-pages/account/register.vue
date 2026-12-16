@@ -1,10 +1,14 @@
-<script setup>
-import {onMounted, ref} from "vue";
+<script setup lang="ts">
+import {ref} from "vue";
 import '../../assets/css/account/login.v2.scss'
 import '../../assets/css/account/login.v2.phone.scss'
 import {createMessage} from "../../utils/message";
 import {useRoute, useRouter} from "vue-router";
-import {setTclSession, setTclTmpToken, tclRequest} from "../../api/user-center/request";
+import {setTclSession} from "../../api/user-center/request";
+import {register, sendEmailCode} from "../../api/user-center/user-api";
+import {parseOAuthFlow, continueOAuth, localReturnTo} from "../../composables/useOAuthLogin";
+
+defineOptions({name: 'ClassicRegisterPage'})
 
 /** 注册表单：用户名、密码、确认密码、邮箱、邮箱验证码均为必填，昵称选填 */
 const inputContent = ref({
@@ -26,16 +30,15 @@ const codeCountdown = ref(0)
 const router = useRouter()
 const route = useRoute()
 
-/** OAuth 授权回跳地址：从登录页 / OAuth 安全登录页"去注册"跳转时携带（?redirect=<authorize完整地址>） */
-const oauthRedirect = ref("")
+const flow = parseOAuthFlow(route.query)
+const returnTo = localReturnTo(route.query.returnTo)
 
-/** 跳转登录页（保留 OAuth 授权回跳参数） */
 function toLogin() {
-    router.push({name: 'LOGIN', query: oauthRedirect.value ? {redirect: oauthRedirect.value} : {}})
+    router.push({name: 'LOGIN', query: route.query})
 }
 
 /** 基础非空校验 */
-function checkField(value, label) {
+function checkField(value: string, label: string) {
     if (!value) {
         createMessage({text: `${label}不能为空`, type: "warning"})
         return false
@@ -43,43 +46,8 @@ function checkField(value, label) {
     return true
 }
 
-/**
- * 注册成功且处于 OAuth 授权回跳流程时：
- * 1. 用本次注册返回的内存 token 调 POST /oauth2/ticket 换取一次性票据（不写入 localStorage，与 OAuth 安全登录页一致）
- * 2. 携带 tcl_ticket 回跳 authorize 继续授权
- * @param token 注册接口返回的 TCL token
- */
-async function redirectIfOAuth(token) {
-    if (!oauthRedirect.value || !token) {
-        return
-    }
-    try {
-        // 显式传入本次注册 token（tclRequest 中 token 参数优先级高于本地 localStorage）
-        const resp = await tclRequest({method: "POST", url: "/oauth2/ticket", token})
-        const ticket = resp.data && resp.data.ticket
-        if (!ticket) {
-            createMessage({text: "换取登录票据失败：响应中无 ticket", type: "error"})
-            return
-        }
-        // 携带 tcl_ticket 回跳原 authorize 地址；replace 避免票据残留浏览器历史
-        const target = new URL(oauthRedirect.value)
-        // 清除旧参数，避免新旧票据值冲突
-        target.searchParams.delete("uc_ticket")
-        target.searchParams.set("tcl_ticket", ticket)
-        createMessage({text: "注册成功，已换取票据，正在回跳授权页…", type: "success"})
-        window.location.replace(target.toString())
-    } catch {
-        // 错误提示已在 tclRequest 内部统一弹出
-    }
-}
-
-onMounted(() => {
-    // 解析登录页跳转时携带的 OAuth 授权回跳参数
-    oauthRedirect.value = route.query.redirect ? String(route.query.redirect) : ""
-})
-
 /** 校验密码规则（与 TCL 一致：6-32 位，数字、字母、@、下划线） */
-function checkPassword(password) {
+function checkPassword(password: string) {
     if (!/^[A-Za-z0-9@_]{6,32}$/.test(password)) {
         createMessage({text: "密码需为 6-32 位，仅允许数字、字母、@、下划线", type: "warning"})
         return false
@@ -101,12 +69,7 @@ async function sendVerificationCode() {
     }
     sendCodeLoading.value = true
     try {
-        await tclRequest({
-            method: "POST",
-            url: "/auth/send-code",
-            data: {email, usage: "register"},
-            auth: false,
-        })
+        await sendEmailCode(email, "register")
         createMessage({text: "验证码发送成功", type: "success"})
         // 发送成功后开始 60s 倒计时
         codeCountdown.value = 60
@@ -129,7 +92,6 @@ async function sendVerificationCode() {
  */
 async function toRegister() {
     const form = inputContent.value
-    const payload = {registerType: 'password'}
 
     if (!checkField(form.userName, "用户名")) {
         return
@@ -138,7 +100,6 @@ async function toRegister() {
         createMessage({text: "用户名仅支持字母、数字、下划线，长度 3-20 位", type: "warning"})
         return
     }
-    payload.userName = form.userName
 
     if (!checkField(form.email, "邮箱")) {
         return
@@ -147,12 +108,10 @@ async function toRegister() {
         createMessage({text: "邮箱格式不正确", type: "warning"})
         return
     }
-    payload.email = form.email
 
     if (!checkField(form.verificationCode, "邮箱验证码")) {
         return
     }
-    payload.verificationCode = form.verificationCode
 
     if (!checkField(form.password, "密码") || !checkPassword(form.password)) {
         return
@@ -161,32 +120,27 @@ async function toRegister() {
         createMessage({text: "两次密码输入不一致", type: "warning"})
         return
     }
-    payload.password = form.password
 
     // 昵称选填：填写时校验长度并提交
     const nickname = form.nickname.trim()
-    if (nickname) {
-        if (nickname.length > 20) {
-            createMessage({text: "昵称长度不能超过 20 个字符", type: "warning"})
-            return
-        }
-        payload.nickname = nickname
+    if (nickname.length > 20) {
+        createMessage({text: "昵称长度不能超过 20 个字符", type: "warning"})
+        return
     }
 
     registerLoading.value = true
     try {
-        const resp = await tclRequest({
-            method: "POST",
-            url: "/auth/register",
-            data: payload,
-            auth: false,
+        const {data} = await register({
+            registerType: 'password',
+            userName: form.userName,
+            email: form.email,
+            password: form.password,
+            verificationCode: form.verificationCode,
+            nickname: nickname || undefined,
+            ...(flow && {oauthTemporary: true}),
         })
-        // 注册即自动登录
-        const data = resp.data || {}
-        // 处于 OAuth 授权回跳流程：不写入正式会话，临时 token 供授权确认页读取（授权完成后清除），换票回跳继续授权
-        if (oauthRedirect.value) {
-            setTclTmpToken(data.token)
-            redirectIfOAuth(data.token)
+        if (flow) {
+            await continueOAuth(flow, data?.token, true, router)
             return
         }
         // 普通注册：保存 TCL 会话并跳转首页
@@ -194,7 +148,7 @@ async function toRegister() {
         createMessage({type: 'success', text: '注册成功，即将转跳到首页'})
         // 原项目此处跳转 OperatorSurvey 干员导入流程（本项目无该路由），改为跳转首页
         setTimeout(() => {
-            router.push({path: '/'})
+            router.push(returnTo || '/')
         }, 1500)
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
@@ -213,7 +167,8 @@ async function toRegister() {
       <!-- 标题区 -->
       <div class="login-header">
         <div class="login-title">注册酸橙云账号</div>
-        <div class="login-sub">使用统一用户中心（UserCenter）账号</div>
+        <div v-if="flow" class="login-sub">注册后继续第三方授权，不会更改本站登录账号。</div>
+        <div v-else class="login-sub">使用统一用户中心（UserCenter）账号</div>
         <v-btn text="已有账号，去登录" variant="text" color="primary" @click="toLogin()"></v-btn>
       </div>
 

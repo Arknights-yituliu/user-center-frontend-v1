@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import UserView from '../pages/UserView.vue'
 import AccountView from '../pages/account.vue'
 import { getTclToken, sessionExpired } from '../api/user-center/request'
+import { oauthLoginRoute } from '../composables/useOAuthLogin'
 import ProjectsView from '../pages/ProjectsView.vue'
 import ColorView from '../pages/ColorView.vue'
 import UIPreviewView from '../pages/UIPreviewView.vue'
@@ -171,6 +172,7 @@ const router = createRouter({
       name: 'CLASSIC_RETRIEVE',
       component: () => import('../classic-pages/account/retrieve.vue'),
       meta: {
+        authFlow: true,
         title: '重置密码',
         classicShell: true,
       },
@@ -238,6 +240,7 @@ const router = createRouter({
       name: 'CLASSIC_LOGIN',
       component: () => import('../classic-pages/account/login.vue'),
       meta: {
+        authFlow: true,
         title: '登录账号',
         hideSidebar: true,
         classicShell: true,
@@ -248,6 +251,7 @@ const router = createRouter({
       name: 'CLASSIC_OAUTH_LOGIN',
       component: () => import('../classic-pages/account/oauth-login.vue'),
       meta: {
+        authFlow: true,
         title: '授权登录',
         hideSidebar: true,
         classicShell: true,
@@ -258,6 +262,7 @@ const router = createRouter({
       name: 'CLASSIC_REGISTER',
       component: () => import('../classic-pages/account/register.vue'),
       meta: {
+        authFlow: true,
         title: '注册账号',
         hideSidebar: true,
         classicShell: true,
@@ -268,6 +273,7 @@ const router = createRouter({
       name: 'CLASSIC_OAUTH_CONSENT',
       component: () => import('../classic-pages/account/consent.vue'),
       meta: {
+        authFlow: true,
         title: '授权确认',
         hideSidebar: true,
         classicShell: true,
@@ -289,6 +295,7 @@ const router = createRouter({
       name: 'RETRIEVE',
       component: RetrieveView,
       meta: {
+        authFlow: true,
         title: '重置密码',
       },
     },
@@ -355,17 +362,19 @@ const router = createRouter({
       name: 'LOGIN',
       component: LoginView,
       meta: {
+        authFlow: true,
         title: '登录账号',
         hideSidebar: true,
       },
     },
     {
       // OAuth 安全登录页：authorize 未登录时跳转进入（302 携带 ?redirect=<authorize地址>）。
-      // 区别于普通登录页：不读取本地 TCL token 自动换票、登录后不将 token 写入 localStorage
+      // 用户主动选定授权账号后再换票，临时登录不覆盖正式会话。
       path: '/oauth2/login',
       name: 'OAUTH_LOGIN',
       component: OAuthLoginView,
       meta: {
+        authFlow: true,
         title: '授权登录',
         hideSidebar: true,
       },
@@ -375,6 +384,7 @@ const router = createRouter({
       name: 'REGISTER',
       component: RegisterView,
       meta: {
+        authFlow: true,
         title: '注册账号',
         hideSidebar: true,
       },
@@ -385,6 +395,7 @@ const router = createRouter({
       name: 'OAUTH_CONSENT',
       component: ConsentView,
       meta: {
+        authFlow: true,
         title: '授权确认',
         hideSidebar: true,
       },
@@ -443,6 +454,9 @@ router.beforeEach((to, from) => {
       }
     }
   }
+
+  const oauthLogin = oauthLoginRoute(to.name, to.query)
+  if (oauthLogin) return oauthLogin
 
   if (to.name === 'GAME_DATA_IMPORT' && [to.query.tab].flat()[0] === 'third-party') {
     return { name: 'PAT_ISSUE', replace: true }

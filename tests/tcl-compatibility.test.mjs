@@ -97,6 +97,226 @@ test('ordinary requests ignore temporary sessions and omit cross-origin cookies'
   }
 })
 
+const base = 'https://auth.example.test'
+const params = {
+  response_type: 'code',
+  client_id: 'existing-app',
+  redirect_uri: 'https://app.example.test/callback?a=1&b=2',
+  scope: 'user.read user.profile',
+  state: 'a+&=中 文',
+  code_challenge: 'keep-pkce',
+  code_challenge_method: 'S256',
+}
+const redirect =
+  base +
+  '/oauth2/authorize?' +
+  new URLSearchParams(params) +
+  '&uc_ticket=old&uc_ticket=older&tcl_ticket=stale&unknown=unused'
+
+function setupOAuth(query = { redirect }, requiresConsent = true, status, devices = []) {
+  const { api, storage, calls } = setupRequest(({ url }) => {
+    if (url === '/user/sessions') return devices
+    if (url === '/user/profile') return { nickname: 'Current', uid: 42 }
+    if (url === '/oauth2/ticket')
+      return { ticket: 'fresh-ticket', requires_consent: requiresConsent }
+    return { token: 'new-session', uid: 100 }
+  }, status)
+  const destinations = []
+  const messages = []
+  const router = { replace: (to) => destinations.push(to) }
+  let mounted
+  const imports = {
+    vue: {
+      ref,
+      onMounted: (fn) => {
+        mounted = fn
+      },
+    },
+    'vue-router': { useRoute: () => ({ query }), useRouter: () => router },
+    '../api/BASE_URL': { TCL_BASE_URL: base },
+    './request': api,
+    '../api/user-center/request': api,
+    '../../api/user-center/request': api,
+    '../utils/message': { createMessage: (msg) => messages.push(msg) },
+    '../../utils/message': { createMessage: (msg) => messages.push(msg) },
+  }
+  function load(file, expose = '') {
+    const source = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
+    const script = file.endsWith('.vue') ? parse(source).descriptor.scriptSetup.content : source
+    const compiled = ts.transpileModule(script + expose, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText
+    const exports = {}
+    vm.runInNewContext(compiled, {
+      exports,
+      URL,
+      defineOptions() {},
+      require: (name) => {
+        if (name.endsWith('.scss')) return {}
+        assert.ok(name in imports, name)
+        return imports[name]
+      },
+      window: { location: { replace: router.replace } },
+    })
+    return exports
+  }
+  const user = load('api/user-center/user-api.ts')
+  imports['../api/user-center/user-api'] = user
+  imports['../../api/user-center/user-api'] = user
+  const oauth = load('composables/useOAuthLogin.ts')
+  imports['../../composables/useOAuthLogin'] = oauth
+  return {
+    api,
+    storage,
+    calls,
+    destinations,
+    messages,
+    user,
+    oauth,
+    load,
+    router,
+    mount: () => mounted(),
+  }
+}
+
+test('logout only ends the original formal session, including when another tab signs in', async () => {
+  const { user, api, calls } = setupOAuth()
+  const logout = user.logoutTclSession()
+  api.setTclSession('replacement', 53)
+  await logout
+  assert.equal(api.getTclToken(), 'replacement')
+  assert.equal(calls[0].headers.Authorization, 'Bearer existing-session')
+  assert.equal(calls[0].url, '/auth/logout')
+  await user.logoutTclSession()
+  await user.logoutTclSession()
+  assert.equal(calls.length, 2)
+  assert.equal(api.getTclTmpToken(), 'existing-oauth-session')
+})
+
+test('invalid, ambiguous and wrong-environment authorization links do not initiate requests', async () => {
+  const { oauth, calls } = setupOAuth()
+  for (const value of [
+    '',
+    'invalid',
+    redirect.replace('https:', 'http:'),
+    redirect.replace(base, base + '.other.test'),
+    redirect.replace('https://', 'https://user@'),
+    redirect.replace('authorize', 'authorize/extra'),
+    redirect.replace('response_type=code', 'response_type=token'),
+    redirect + '#fragment',
+    redirect + '&state=second',
+    redirect.replace('client_id=', 'other='),
+    [redirect, redirect],
+  ]) {
+    assert.equal(oauth.parseOAuthFlow({ redirect: value }), null)
+    assert.equal(oauth.oauthLoginRoute('REGISTER', { redirect: value }).name, 'OAUTH_LOGIN')
+  }
+  assert.equal(oauth.parseOAuthFlow({ redirect, pending_id: 'id' }), null)
+  assert.equal(oauth.localReturnTo('/account?tab=me'), '/account?tab=me')
+  for (const path of ['//other.test', '/\\other.test', '/\t/other.test', 'https://other.test']) {
+    assert.equal(oauth.localReturnTo(path), '')
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('existing account is displayed before explicit selection and cannot change silently', async () => {
+  const { oauth, api, calls, mount, destinations } = setupOAuth()
+  const state = oauth.useOAuthLogin()
+  await mount()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, '/user/profile')
+  assert.equal(state.currentAccount.value.uid, 42)
+  api.setTclSession('different', 99)
+  await state.useCurrentAccount()
+  assert.equal(destinations.length, 0)
+  assert.equal(calls.length, 1)
+})
+
+test('explicitly continuing with the formal account clears stale OAuth state', async () => {
+  const { oauth, api, calls, mount } = setupOAuth()
+  const state = oauth.useOAuthLogin()
+  await mount()
+  await state.useCurrentAccount()
+  assert.equal(calls[1].headers.Authorization, 'Bearer existing-session')
+  assert.equal(api.getTclTmpToken(), '')
+  assert.equal(api.getTclToken(), 'existing-session')
+})
+
+test('temporary session is not retained when consent is unnecessary', async () => {
+  const { oauth, api, router } = setupOAuth({ redirect }, false)
+  await oauth.continueOAuth(oauth.parseOAuthFlow({ redirect }), 'new', true, router)
+  assert.equal(api.getTclTmpToken(), '')
+  assert.equal(api.getTclToken(), 'existing-session')
+})
+
+test('pending consent resumes internally without a ticket', async () => {
+  const { oauth, router, calls, destinations, api } = setupOAuth()
+  const flow = oauth.parseOAuthFlow({ pending_id: 'pending-1' })
+  await oauth.continueOAuth(flow, 'temporary', true, router)
+  assert.equal(calls.length, 0)
+  assert.equal(api.getTclTmpToken(), 'temporary')
+  assert.deepEqual(JSON.parse(JSON.stringify(destinations)), [
+    { name: 'OAUTH_CONSENT', query: { pending_id: 'pending-1' } },
+  ])
+})
+
+for (const folder of ['pages', 'classic-pages']) {
+  test(folder + ' legacy login links require explicit OAuth account selection', () => {
+    const { oauth } = setupOAuth()
+    const prefix = folder === 'pages' ? '' : 'CLASSIC_'
+    assert.equal(oauth.oauthLoginRoute(prefix + 'LOGIN', { redirect }).name, prefix + 'OAUTH_LOGIN')
+    assert.equal(oauth.oauthLoginRoute(prefix + 'LOGIN', { returnTo: '/account' }), undefined)
+  })
+
+  for (const page of ['oauth-login', 'register']) {
+    test(
+      folder + '/' + page + ' uses a temporary login and binds the ticket to the same parameters',
+      async () => {
+        const { api, calls, destinations, load, mount } = setupOAuth()
+        const register = page === 'register'
+        const script = load(
+          folder + '/account/' + page + '.vue',
+          register
+            ? '\nexport {inputContent,toRegister}'
+            : '\nexport {inputContent,toLogin,currentAccount}',
+        )
+        Object.assign(script.inputContent.value, {
+          account: 'example',
+          email: 'example@example.test',
+          verificationCode: '123456',
+          userName: 'example',
+          password: 'example1',
+          confirmPassword: 'example1',
+        })
+        if (register) await script.toRegister()
+        else {
+          await mount()
+          script.currentAccount.value = null
+          await script.toLogin()
+        }
+        const auth = calls.at(-2)
+        assert.equal(auth.url, register ? '/auth/register' : '/auth/login')
+        assert.equal(auth.data.oauthTemporary, true)
+        assert.equal(auth.headers.Authorization, undefined)
+        const ticket = calls.at(-1)
+        assert.equal(ticket.url, '/oauth2/ticket')
+        assert.equal(ticket.headers.Authorization, 'Bearer new-session')
+        assert.deepEqual({ ...ticket.data }, params)
+        assert.equal(api.getTclToken(), 'existing-session')
+        assert.equal(api.getTclTmpToken(), 'new-session')
+        assert.equal(destinations.length, 1)
+        const url = new URL(destinations[0])
+        assert.equal(url.origin + url.pathname, base + '/oauth2/authorize')
+        assert.deepEqual(Object.fromEntries(url.searchParams), {
+          ...params,
+          tcl_ticket: 'fresh-ticket',
+        })
+        assert.deepEqual(url.searchParams.getAll('tcl_ticket'), ['fresh-ticket'])
+      },
+    )
+  }
+}
+
 for (const code of [80001, 80002]) {
   test('formal session ' + code + ' preserves OAuth, blocks writes and never retries', async () => {
     let status = code
@@ -131,4 +351,20 @@ test('late failures, public endpoints and OAuth ownership errors cannot expire a
   await assert.rejects(api.tclRequest({ url: '/auth/login', auth: false, silent: true }))
   assert.equal(api.getTclToken(), 'replacement')
   assert.equal(api.sessionExpired.value, false)
+})
+
+test('reset checks the formal session without assuming it belongs to the reset account', async () => {
+  for (const valid of [true, false]) {
+    const { user, api, calls } = setupOAuth({}, false, ({ url }) =>
+      url === '/user/profile' && !valid ? 80002 : 200,
+    )
+    await user.resetPassword('example', '123456', 'example1')
+    assert.deepEqual(
+      calls.map((call) => call.url),
+      ['/auth/reset-password', '/user/profile'],
+    )
+    assert.equal(calls[0].headers.Authorization, undefined)
+    assert.equal(calls[1].headers.Authorization, 'Bearer existing-session')
+    assert.equal(api.sessionExpired.value, !valid)
+  }
 })

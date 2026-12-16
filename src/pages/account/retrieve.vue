@@ -24,8 +24,6 @@ const codeCountdown = ref(0)
 
 const router = useRouter()
 const route = useRoute()
-const candidate = route.query.returnTo ? String(route.query.returnTo) : ""
-const returnTo = ref(candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : "")
 
 /** 基础非空校验 */
 function checkField(value, label) {
@@ -47,7 +45,7 @@ function checkPassword(password) {
 
 /**
  * 发送重设密码验证码（TCL POST /auth/reset-code），验证码发到账号绑定的邮箱
- * 注意：未绑定邮箱的账号无法走此流程（错误码 20006），需先登录后绑定邮箱
+ * 账号不存在和未绑定邮箱统一提示账号不存在。
  */
 async function toSendCode() {
     const account = inputContent.value.account
@@ -67,7 +65,7 @@ async function toSendCode() {
             }
         }, 1000)
     } catch {
-        // 错误提示已在 tclRequest 内部统一弹出（如 20006 未绑定邮箱）
+        // 错误提示已在 tclRequest 内部统一弹出
     } finally {
         sendCodeLoading.value = false
     }
@@ -104,7 +102,7 @@ async function toResetPassword() {
 
 /** 完成重置后跳转登录页（重置会踢出全部会话，需重新登录） */
 function backToLogin() {
-    router.push({name: "LOGIN", query: returnTo.value ? {returnTo: returnTo.value} : {}})
+    router.push({name: "LOGIN", query: route.query})
 }
 </script>
 
@@ -253,7 +251,7 @@ function backToLogin() {
               验证码将发送到账号绑定的邮箱，5 分钟内有效、一次性使用。
             </p>
             <p>
-              *若提示「该账号未绑定邮箱」，说明账号尚未绑定邮箱，无法通过此方式找回密码，请先登录后在「绑定/换绑邮箱」页面绑定邮箱。
+              *请使用用户名或已绑定的邮箱找回密码。
             </p>
           </v-card-text>
         </v-card>
