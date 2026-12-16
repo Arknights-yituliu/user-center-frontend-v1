@@ -33,9 +33,9 @@ defineProps<{
       <span v-if="server" class="operator-account-channel-badge">
         {{ server }}
       </span>
-      <span v-if="note">{{ note }}</span>
+      <span v-if="note && note.trim() !== titleText">{{ note }}</span>
     </span>
-    <span class="operator-account-card-meta">
+    <span v-if="uid?.trim()" class="operator-account-card-meta">
       <span>UID</span>
       <strong>{{ uid }}</strong>
     </span>

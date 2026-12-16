@@ -148,12 +148,12 @@ const rarityFilter = ref<Array<number | 'all'>>(['all', ...rarityOptions])
 const ownedFilter = ref<Array<0 | 1 | 'all'>>(['all', ...ownedOptions])
 const professionFilter = ref<string[]>(['all'])
 const yearFilter = ref<Array<number | 'all'>>(['all'])
-const professionOptions = computed(() => [
-  ...Object.entries(operatorStatic.value.professionLabels).map(([value, title]) => ({
+const professionOptions = computed(() =>
+  Object.entries(operatorStatic.value.professionLabels).map(([value, title]) => ({
     title,
     value,
   })),
-])
+)
 type FilterValue = string | number
 
 function allFilterValues<T extends FilterValue>(options: T[]): Array<T | 'all'> {
@@ -311,9 +311,9 @@ function accountKey(account: Pick<AkAccountVO, 'akUid' | 'source'>): string {
   return `${account.source}:${account.akUid}`
 }
 
-/** 账号卡片主标题：优先显示森空岛昵称，缺失时回退到 UID。 */
-function accountDisplayName(account: Pick<AkAccountVO, 'akUid' | 'nickName'>): string {
-  return account.nickName?.trim() || account.akUid
+/** 账号卡片主标题：依次使用昵称、UID、备注和默认标题。 */
+function accountDisplayName(account: Pick<AkAccountVO, 'akUid' | 'nickName' | 'note'>): string {
+  return account.nickName?.trim() || account.akUid?.trim() || account.note?.trim() || '未命名干员档案'
 }
 
 function accountChannelName(account: Pick<AkAccountVO, 'channelName'>): string {
@@ -361,7 +361,7 @@ async function submitDeleteProfile(): Promise<void> {
       detailsOpen.value = false
     }
     deleteAccountDialog.value = false
-    createMessage({ text: `已删除游戏档案 ${akUid}`, type: 'success' })
+    createMessage({ text: `已删除游戏档案 ${accountDisplayName(account)}`, type: 'success' })
     await loadAccounts()
   } catch {
     // 请求层显示删除失败的原因。
@@ -775,7 +775,7 @@ if (loggedIn) {
         <form @submit.prevent="confirmAccountNoteEdit">
           <v-card-text>
             <strong>{{ accountDisplayName(activeAccount) }}</strong>
-            <p v-if="activeAccount.nickName?.trim()">游戏 UID：{{ activeAccount.akUid }}</p>
+            <p v-if="activeAccount.nickName?.trim() && activeAccount.akUid?.trim()">游戏 UID：{{ activeAccount.akUid }}</p>
             <p>创建时间：{{ formatDateTime(activeAccount.createTime) }}</p>
             <v-text-field
               v-model="accountNoteDraft"
@@ -810,7 +810,7 @@ if (loggedIn) {
           <p>删除此游戏档案及其中的干员数据。</p>
           <strong v-if="deleteTarget" class="operator-delete-target">
             {{ accountDisplayName(deleteTarget) }}
-            <template v-if="deleteTarget.nickName?.trim()"> · UID {{ deleteTarget.akUid }}</template>
+            <template v-if="deleteTarget.nickName?.trim() && deleteTarget.akUid?.trim()"> · UID {{ deleteTarget.akUid }}</template>
           </strong>
         </v-card-text>
         <v-card-actions class="operator-delete-actions">
