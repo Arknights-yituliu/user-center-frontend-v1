@@ -325,3 +325,16 @@ export function confirmConsent(
     silent: true,
   })
 }
+
+/** 修改密码和注销成功后会话已失效，避免清除其他标签页刚登录的新会话。 */
+async function finishAccountAction(url: string, data: Record<string, string>) {
+  const token = getTclToken()
+  await tclRequest({ method: 'POST', url, data, token })
+  if (token !== getTclToken()) return false
+  clearTclSession()
+  return true
+}
+
+export function changePassword(oldPassword: string, newPassword: string) {
+  return finishAccountAction('/user/password', { oldPassword, newPassword })
+}

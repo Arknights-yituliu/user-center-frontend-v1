@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import AccountPasswordDialog from '../components/AccountPasswordDialog.vue'
 import AccountEmailDialog from '../components/AccountEmailDialog.vue'
 import { updateProfile, type TclProfileVO } from '../api/user-center/user-api'
 import { loadAccountProfile, syncNickname } from '../composables/accountIdentity'
@@ -14,6 +15,7 @@ defineOptions({ name: 'AccountPage' })
 const router = useRouter()
 const route = useRoute()
 const emailOpen = ref(false)
+const passwordOpen = ref(false)
 watch(
   () => route.query.dialog,
   (dialog) => {
@@ -209,7 +211,13 @@ onMounted(() => {
           :email="profile.email"
           @saved="profile.email = $event"
         />
-        <button class="account-row" type="button" @click="developing">
+        <AccountPasswordDialog
+          v-model="passwordOpen"
+          :email="profile.email"
+          :uid="profile.uid"
+          @bind="emailOpen = true"
+        />
+        <button class="account-row" type="button" @click="passwordOpen = true">
           <span class="account-row-label"
             ><v-icon icon="mdi-lock-outline" size="18" />登录密码</span
           >
