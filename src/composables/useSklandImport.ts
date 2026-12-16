@@ -58,7 +58,7 @@ function normalizeSelection(value: SklandTarget | ImportSelection): ImportSelect
  * 导入执行：按勾选分发两条上传管线
  *
  * - 上传与账号查询一律使用正式会话（getTclToken），仅有 OAuth 临时会话时直接拒绝，不产生写入
- * - 两条管线并行、失败隔离；**不实现任何重试**，错误原样汇总给页面底部
+ * - 两条管线并行、失败隔离，结果保留提交时的目标档案。
  */
 export function useSklandImport() {
   const scope = reactive<Record<GameScope, boolean>>({ arknights: true, endfield: true })
@@ -143,12 +143,21 @@ export function useSklandImport() {
       if (disposed) return
 
       results.value = settled.map((result, index) => {
-        const game = chosen[index]!.source.game
-        if (result.status === 'fulfilled') return result.value
+        const { destination, source } = chosen[index]!
+        const game = source.game
+        if (result.status === 'fulfilled') return { ...result.value, destination }
         const error = isImportError(result.reason)
           ? result.reason
           : toSklandImportError(result.reason, game, 'upload', '导入失败')
-        return { game, ok: false, error }
+        return {
+          game,
+          destination,
+          ok: false,
+          error,
+          unconfirmed:
+            error.stage === 'upload' &&
+            ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'].includes(String(error.code)),
+        }
       })
     } finally {
       if (!disposed) running.value = false

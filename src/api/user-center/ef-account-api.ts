@@ -20,9 +20,10 @@ export interface EfPlayerData {
 }
 
 // 明确使用正式会话，与 OAuth 授权流程的临时会话隔离。
-export async function listEfAccounts(): Promise<EfAccount[]> {
+export async function listEfAccounts(silent = false): Promise<EfAccount[]> {
   const response = await tclRequest<EfAccount[]>({
     url: '/user/ef-accounts',
+    silent,
     token: getTclToken(),
   })
   if (!Array.isArray(response.data)) throw new Error('游戏档案读取失败')
@@ -49,10 +50,11 @@ export async function saveEfPlayerData(data: {
   serverName: string
   nickName: string
   playerData: EndfieldCardDetail
-}): Promise<Omit<EfPlayerData, 'playerData'>> {
+}, silent = false): Promise<Omit<EfPlayerData, 'playerData'>> {
   const response = await tclRequest<Omit<EfPlayerData, 'playerData'>>({
     method: 'POST',
     url: '/user/ef-accounts/player-data/save',
+    silent,
     data,
     token: getTclToken(),
   })

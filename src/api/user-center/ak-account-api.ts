@@ -173,10 +173,11 @@ export interface AkUploadLimitVO {
  * 默认来源排在首位，其余条目按最近变更时间倒序
  * @returns 已绑定账号列表，无绑定时为空数组
  */
-export function listAkAccounts(): Promise<TclResponse<AkAccountVO[]>> {
+export function listAkAccounts(silent = false): Promise<TclResponse<AkAccountVO[]>> {
   return tclRequest<AkAccountVO[]>({
     method: 'GET',
     url: '/user/ak-accounts',
+    silent,
     token: getTclToken(),
   })
 }
@@ -211,10 +212,12 @@ export function updateAkAccountNote(
 export function getAkOperators(
   akUid: string,
   source: AkDataSource,
+  silent = false,
 ): Promise<TclResponse<AkOperatorListVO>> {
   return tclRequest<AkOperatorListVO>({
     method: 'GET',
     url: `/user/ak-accounts/operators?akUid=${encodeURIComponent(akUid)}&source=${encodeURIComponent(source)}`,
+    silent,
     token: getTclToken(),
   })
 }
@@ -223,11 +226,13 @@ export function getAkOperators(
 export function createAkProfile(
   subaccountUid: string,
   note?: string,
+  silent = false,
 ): Promise<TclResponse<AkProfileCreateResultVO>> {
   return tclRequest<AkProfileCreateResultVO>({
     method: 'POST',
     url: '/user/ak-accounts/profiles',
     data: { subaccountUid, note },
+    silent,
     token: getTclToken(),
   })
 }
@@ -251,10 +256,12 @@ export function deleteAkProfile(akUid: string, source: AkDataSource): Promise<Tc
  */
 export function saveAkOperators(
   params: AkOperatorSaveParams,
+  silent = false,
 ): Promise<TclResponse<AkOperatorSaveResultVO>> {
   return tclRequest<AkOperatorSaveResultVO>({
     method: 'POST',
     url: '/user/ak-accounts/operators/save',
+    silent,
     data: params,
     token: getTclToken(),
   })

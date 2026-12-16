@@ -161,7 +161,8 @@ export function toSklandImportError(
   fallback: string,
 ): SklandImportError {
   const info = describeSklandError(error, fallback)
-  return { game, stage, code: info.code, message: info.message }
+  const code = info.code ?? (axios.isAxiosError(error) ? error.code : undefined)
+  return { game, stage, code, message: info.message }
 }
 
 /** 判断错误是否为森空岛凭证过期（10000 / 10002） */

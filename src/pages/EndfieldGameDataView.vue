@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import GameDataHeader from '../components/GameDataHeader.vue'
 import GameArchiveCard from '../components/GameArchiveCard.vue'
 import GameArchiveLogin from '../components/GameArchiveLogin.vue'
@@ -20,6 +21,7 @@ import '../assets/css/game-archives.css'
 const loggedIn = ref(Boolean(getTclToken()))
 const accounts = ref<EfAccount[]>([])
 const selected = ref<EfAccount>()
+const archiveQuery = useRoute().query
 const detail = ref<EfPlayerData | null>(null)
 const names = ref(new Map<string, string>())
 const loading = ref(false),
@@ -59,7 +61,9 @@ async function loadAccounts() {
   failed.value = false
   try {
     accounts.value = await listEfAccounts()
-    selected.value = accounts.value[0]
+    selected.value = archiveQuery.roleId
+      ? accounts.value.find(a => a.roleId === archiveQuery.roleId && a.serverId === archiveQuery.serverId)
+      : accounts.value[0]
   } catch (e) {
     checkSession(e)
     failed.value = true
@@ -155,6 +159,7 @@ if (loggedIn.value) {
             >{{ accounts.length }} 份</span
           >
         </div>
+        <p v-if="!loading && !failed && archiveQuery.roleId && !selected" role="alert">未找到刚导入的档案，请核对档案列表。</p>
         <div v-if="loading" role="status" class="operator-editor-empty operator-editor-shell">
           <v-progress-circular indeterminate size="24" />正在读取游戏档案…
         </div>

@@ -180,7 +180,7 @@ const uploadCode = ts.transpileModule(uploadFunctions.join('\n'), {
 function uploadFixture(accounts, { failFirstUpload = false } = {}) {
   const ref = (value) => ({ value })
   const calls = []
-  const messages = []
+  const jsonResult = ref(undefined)
   const uploadMode = ref(null)
   const akAccounts = ref([])
   const selectedJsonKey = ref('third_party:12345_2')
@@ -196,7 +196,7 @@ function uploadFixture(accounts, { failFirstUpload = false } = {}) {
     uploadMode,
     isUploading: { get value() { return uploadMode.value !== null } },
     previewRevision: ref(0),
-    createMessage: (message) => messages.push(message),
+    jsonResult,
     toOperatorSaveItem: roster.toOperatorSaveItem,
     listAkAccounts: async () => {
       calls.push(['list'])
@@ -217,7 +217,7 @@ function uploadFixture(accounts, { failFirstUpload = false } = {}) {
     },
   }
   const upload = vm.runInNewContext(uploadCode + '\nuploadOperators', context)
-  return { upload, calls, messages, selectedJsonKey, pendingSaveAsUid, uploadMode }
+  return { upload, calls, jsonResult, selectedJsonKey, pendingSaveAsUid, uploadMode }
 }
 
 const uploadRows = [{ ...roster.defaultOperatorRecord(amiya, 5), owned: 1, level: 80 }]
@@ -246,17 +246,18 @@ test('MAA save-as issues no write if all ten slots are occupied', async () => {
     akUid: `12345_${suffix}`,
     source: 'third_party',
   }))
-  const { upload, calls, messages } = uploadFixture(accounts)
+  const { upload, calls, jsonResult } = uploadFixture(accounts)
   await upload('save-as', uploadRows)
   assert.deepEqual(calls, [['list']])
-  assert.match(messages[0].text, /均已占用/)
+  assert.match(jsonResult.value.error.message, /均已占用/)
 })
 
 test('MAA save-as reuses the new profile after a failed upload', async () => {
-  const { upload, calls, pendingSaveAsUid, selectedJsonKey, uploadMode } =
+  const { upload, calls, pendingSaveAsUid, selectedJsonKey, uploadMode, jsonResult } =
     uploadFixture([{ akUid: '12345_0', source: 'custom' }], { failFirstUpload: true })
   await upload('save-as', uploadRows)
   assert.equal(pendingSaveAsUid.value, '12345_1')
+  assert.match(jsonResult.value.error.message, /12345_1 已创建/)
   assert.equal(uploadMode.value, null)
   await upload('save-as', uploadRows)
   assert.deepEqual(calls.filter(([method]) => method === 'create'), [['create', '12345_1']])
@@ -265,6 +266,8 @@ test('MAA save-as reuses the new profile after a failed upload', async () => {
   assert.deepEqual(saves[0], saves[1])
   assert.equal(pendingSaveAsUid.value, '')
   assert.equal(selectedJsonKey.value, 'custom:12345_1')
+  assert.equal(jsonResult.value.ok, true)
+  assert.equal(jsonResult.value.destination.akUid, '12345_1')
 })
 
 test('MAA overwrite writes directly to the selected profile', async () => {

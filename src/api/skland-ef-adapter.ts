@@ -133,7 +133,7 @@ export async function importEfData(
       serverName: destination.serverName || target.serverName,
       nickName: destination.nickname || target.nickname,
       playerData: detail,
-    })
+    }, true)
     return {
       game: 'endfield',
       ok: true,

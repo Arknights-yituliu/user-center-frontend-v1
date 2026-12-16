@@ -6,8 +6,7 @@ import CredentialPanel from '../components/skland-import/CredentialPanel.vue'
 import ImportGuidePanel from '../components/skland-import/ImportGuidePanel.vue'
 import ImportCommonQuestions from '../components/skland-import/ImportCommonQuestions.vue'
 import BindingSelector from '../components/skland-import/BindingSelector.vue'
-import ImportProgress from '../components/skland-import/ImportProgress.vue'
-import ImportErrorFooter from '../components/skland-import/ImportErrorFooter.vue'
+import ImportResults from '../components/ImportResults.vue'
 import { useSklandCredential } from '../composables/useSklandCredential'
 import { useSklandBinding } from '../composables/useSklandBinding'
 import { useSklandImport } from '../composables/useSklandImport'
@@ -30,7 +29,7 @@ import '../assets/css/skland-import.scss'
  * 森空岛数据同步内容（/gamedata-import?tab=skland）
  *
  * 一次凭证 → 一次绑定列表 → 勾选游戏与账号 → 分别拉取上传。
- * 只做导入：不含手动编辑与草稿上传，失败不重试，错误只汇总到页面底部。
+ * 失败不自动重试，错误按游戏展示。
  */
 
 const props = withDefaults(
@@ -129,7 +128,6 @@ const {
   scope,
   running,
   results,
-  errors,
   sessionError,
   toggleScope,
   reset: resetImport,
@@ -475,6 +473,13 @@ async function confirmImport(): Promise<void> {
   await importerState.run(credential.value, confirmSelections.value)
 }
 
+function returnToSelection() {
+  for (const item of results.value) {
+    if (item.ok || item.unconfirmed) onSelectSource(item.game, '')
+  }
+  step.value = 2
+}
+
 /** 重新开始时整套状态回到步骤 1（凭证不落盘，直接丢弃） */
 function restart(): void {
   resetCredential()
@@ -537,7 +542,7 @@ function restart(): void {
         <div class="si-heading">
           <div>
             <p class="si-label">STEP 02 / TARGETS</p>
-            <h2 id="si-step-binding" class="si-title">选择来源与写入目标。</h2>
+            <h2 id="si-step-binding" class="si-title">选择数据来源与目标档案</h2>
           </div>
           <v-btn variant="text" @click="restart">重新获取凭证</v-btn>
         </div>
@@ -564,7 +569,7 @@ function restart(): void {
             确认导入
           </v-btn>
           <span v-if="missingSelection.length" class="si-hint">
-            仍有 {{ missingSelection.length }} 个游戏缺少可用的来源或写入目标。
+            仍有 {{ missingSelection.length }} 个游戏缺少数据来源或目标档案。
           </span>
         </div>
       </section>
@@ -573,17 +578,17 @@ function restart(): void {
         <div class="si-heading">
           <div>
             <p class="si-label">STEP 03 / RESULT</p>
-            <h2 id="si-step-result" class="si-title">导入结果。</h2>
+            <h2 id="si-step-result" class="si-title">导入结果</h2>
           </div>
-          <v-btn v-if="!running" variant="text" @click="restart">重新发起导入</v-btn>
         </div>
 
-        <ImportProgress :running="running" :results="results" />
+        <p v-if="running" role="status"><v-progress-circular indeterminate size="18" /> 正在导入…</p>
+        <p v-else-if="sessionError" role="alert">{{ sessionError }} <RouterLink to="/login">登录</RouterLink></p>
+        <ImportResults v-else :results="results" @restart="restart" />
+        <v-btn v-if="!running && results.some(item => !item.ok)" variant="text" prepend-icon="mdi-arrow-left" @click="returnToSelection">返回选择</v-btn>
       </section>
 
       <ImportCommonQuestions />
-
-      <ImportErrorFooter :errors="errors" :session-error="sessionError" />
 
       <footer class="si-hint">
         <RouterLink to="/gamedata/arknights">游戏数据·明日方舟</RouterLink>

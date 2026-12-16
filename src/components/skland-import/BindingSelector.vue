@@ -68,7 +68,7 @@ function destinationTitle(destination: ImportDestination): string {
 
 function destinationMeta(destination: ImportDestination): string {
   if (destination.game === 'arknights') {
-    const source = destination.source === 'skland' ? '森空岛' : '个人存档'
+    const source = destination.source === 'skland' ? '森空岛' : '个人档案'
     return `${destination.akUid} · ${destination.serverName || source}`
   }
   return `roleId ${destination.roleId} · serverId ${destination.serverId || '未指定'}`
@@ -205,7 +205,7 @@ function destinationIsMismatched(
 
         <div class="si-selection-layer">
           <div class="si-layer-head">
-            <strong>酸橙云写入目标</strong>
+            <strong>目标档案</strong>
             <span v-if="accountsLoading">正在核对…</span>
             <span v-else-if="accountsError">状态未知</span>
             <span v-else>选择一个目标</span>

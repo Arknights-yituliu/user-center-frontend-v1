@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import GameDataHeader from '../components/GameDataHeader.vue'
 import { createMessage } from '../utils/message'
 import {
@@ -62,6 +62,8 @@ const accountGrid = ref<HTMLElement | null>(null)
 
 /** 当前查看干员数据的账号 uid，空串表示未选择 */
 const activeAkUid = ref('')
+const archiveQuery = useRoute().query
+const archiveNotFound = ref(false)
 const activeSource = ref<AkDataSource>('skland')
 const deleteTarget = ref<AkAccountVO | null>(null)
 const deleteAccountDialog = computed({
@@ -495,6 +497,12 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
     if (!Array.isArray(response.data)) return
     accounts.value = response.data
     accountsLoaded.value = true
+    if (!createdProfileUid && !activeAkUid.value && archiveQuery.akUid) {
+      const target = accounts.value.find(a => a.akUid === archiveQuery.akUid && a.source === archiveQuery.source)
+      archiveNotFound.value = !target
+      if (target) await viewAccount(target.akUid, target.source)
+      return
+    }
     if (!accounts.value.length) {
       activeAkUid.value = ''
       operators.value = []
@@ -540,6 +548,7 @@ async function loadAccounts(createdProfileUid?: string): Promise<void> {
  */
 async function viewAccount(akUid: string, source: AkDataSource): Promise<void> {
   if (isSavingManual.value) return
+  archiveNotFound.value = false
   discardManualEdits()
   activeAkUid.value = akUid
   activeSource.value = source
@@ -648,6 +657,7 @@ if (loggedIn) {
         <span v-if="accountsLoaded && !isLoadingAccounts" class="operator-editor-summary">{{ accounts.length }} 份</span>
       </div>
 
+      <p v-if="archiveNotFound" role="alert">未找到刚导入的档案，请核对档案列表。</p>
       <div v-if="isLoadingAccounts" class="operator-editor-shell">
         <div class="operator-editor-empty" role="status">
           <v-progress-circular indeterminate color="primary" size="24" />

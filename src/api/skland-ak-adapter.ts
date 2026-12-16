@@ -125,6 +125,7 @@ export async function importAkData(
             operators: warehouse.operators,
             ...details,
           },
+      true,
     )
     const { createdCount, updatedCount, unchangedCount } = saved.data
     const skipped = []
@@ -137,7 +138,7 @@ export async function importAkData(
     return {
       game: 'arknights',
       ok: true,
-      summary: `已上传 ${warehouse.operators.length} 名干员（新增 ${createdCount}、更新 ${updatedCount}、未变化 ${unchangedCount}）${note}`,
+      summary: `已导入 ${warehouse.operators.length} 名干员（新增 ${createdCount}、更新 ${updatedCount}、未变化 ${unchangedCount}）${note}`,
     }
   } catch (error) {
     throw toSklandImportError(error, 'arknights', 'upload', '干员数据上传失败')

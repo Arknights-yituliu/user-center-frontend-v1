@@ -64,7 +64,7 @@ export interface ImportSelection {
 /** 导入失败阶段 */
 export type ImportStage = 'credential' | 'binding' | 'fetch' | 'upload'
 
-/** 结构化导入错误：汇总到页面底部，逐条展示 游戏 / 阶段 / 错误码 / 原始原因 */
+/** 结构化导入错误，跟随对应档案展示。 */
 export interface SklandImportError {
   game: GameScope
   stage: ImportStage
@@ -76,6 +76,8 @@ export interface SklandImportError {
 export interface ImportOutcome {
   game: GameScope
   ok: boolean
+  destination?: GameDataImportTarget & { nickname?: string }
+  unconfirmed?: boolean
   /** 成功摘要，如「已上传 312 名干员（新增 5、更新 307）」 */
   summary?: string
   error?: SklandImportError

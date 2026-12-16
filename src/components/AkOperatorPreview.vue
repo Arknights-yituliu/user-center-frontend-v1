@@ -145,7 +145,7 @@ async function loadOperators(): Promise<void> {
   if (!destination) return
   status.value = 'loading'
   try {
-    const response = await getAkOperators(destination.akUid, destination.source)
+    const response = await getAkOperators(destination.akUid, destination.source, true)
     savedOperators.value = response.data?.items ?? []
     status.value = 'ready'
   } catch {
@@ -163,11 +163,11 @@ void loadOperatorStaticData().then((data) => {
 <template>
   <section class="operator-preview" aria-labelledby="preview-roster-heading">
     <header class="preview-heading">
-      <h3 id="preview-roster-heading">上传预览</h3>
+      <h3 id="preview-roster-heading">导入预览</h3>
       <span v-if="status === 'ready' && !staticDataLoading">
         共 {{ roster.length }} 名干员，已招募 {{ recruitedCount }} 名
       </span>
-      <span v-if="destination">所选存档 UID {{ destination.akUid }}</span>
+      <span v-if="destination">目标档案 UID {{ destination.akUid }}</span>
       <div class="preview-upload-actions">
         <v-btn
           color="primary"
@@ -176,7 +176,7 @@ void loadOperatorStaticData().then((data) => {
           :loading="uploadMode === 'overwrite'"
           @click="emit('overwrite', preview.operators)"
         >
-          覆盖所选存档
+          更新所选档案
         </v-btn>
         <v-btn
           color="primary"
@@ -185,7 +185,7 @@ void loadOperatorStaticData().then((data) => {
           :loading="uploadMode === 'save-as'"
           @click="emit('saveAs', preview.operators)"
         >
-          另存为新存档
+          创建新档案
         </v-btn>
       </div>
     </header>

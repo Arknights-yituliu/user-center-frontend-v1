@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import AkOperatorPreview from '../components/AkOperatorPreview.vue'
-import GamePatIssuePanel from '../components/GamePatIssuePanel.vue'
+import '../assets/css/game-archives.css'
+import sklandIcon from '../assets/skland.webp'
 import SklandImportView from './SklandImportView.vue'
 import arknightsIcon from '../assets/ak.webp'
 import {
@@ -15,12 +16,12 @@ import {
 } from '../api/user-center/ak-account-api'
 import { listEfAccounts, type EfAccount } from '../api/user-center/ef-account-api'
 import { getTclToken, getTclUid } from '../api/user-center/request'
-import type { ArknightsImportTarget } from '../types/skland-import'
+import type { ArknightsImportTarget, ImportOutcome } from '../types/skland-import'
+import ImportResults from '../components/ImportResults.vue'
 import { parseMaaOperBox } from '../utils/maa-operbox'
-import { createMessage } from '../utils/message'
 import { toOperatorSaveItem } from '../utils/operator-roster'
 
-type GameDataImportTabId = 'skland' | 'json' | 'third-party'
+type GameDataImportTabId = 'skland' | 'json'
 type UploadMode = 'overwrite' | 'save-as'
 
 interface GameDataImportTab {
@@ -31,7 +32,6 @@ interface GameDataImportTab {
 const tabs: GameDataImportTab[] = [
   { id: 'skland', label: '森空岛导入' },
   { id: 'json', label: 'MAA JSON 导入' },
-  { id: 'third-party', label: '签发 PAT' },
 ]
 
 const route = useRoute()
@@ -50,6 +50,16 @@ const uploadMode = ref<UploadMode | null>(null)
 const isUploading = computed(() => uploadMode.value !== null)
 const previewRevision = ref(0)
 const pendingSaveAsUid = ref('')
+const jsonResult = ref<ImportOutcome>()
+
+function restartJson() {
+  jsonResult.value = undefined
+  jsonContent.value = ''
+  fileError.value = ''
+  pendingSaveAsUid.value = ''
+  selectedJsonKey.value = ''
+  previewRevision.value++
+}
 
 function isTabId(value: unknown): value is GameDataImportTabId {
   return tabs.some((tab) => tab.id === value)
@@ -70,7 +80,7 @@ const jsonAccountOptions = computed(() =>
       label: [
         account.nickName?.trim(),
         account.akUid,
-        source === 'skland' ? account.channelName || '森空岛' : '个人存档',
+        source === 'skland' ? account.channelName || '森空岛' : '个人档案',
       ]
         .filter(Boolean)
         .join(' · '),
@@ -118,6 +128,7 @@ const maaInput = computed(() => {
 })
 watch(jsonContent, () => {
   fileError.value = ''
+  jsonResult.value = undefined
 })
 const previewImport = computed(() => {
   if (
@@ -159,6 +170,7 @@ async function handleJsonFileChange(event: Event): Promise<void> {
   const file = input.files?.[0]
   if (!file) return
 
+  jsonResult.value = undefined
   fileError.value = ''
   isReadingJsonFile.value = true
   try {
@@ -171,45 +183,43 @@ async function handleJsonFileChange(event: Event): Promise<void> {
   }
 }
 
-async function prepareSaveAsProfile(): Promise<AkAccountVO | undefined> {
+async function prepareSaveAsProfile(): Promise<AkAccountVO> {
   const uid = getTclUid()
   if (!getTclToken() || !/^[1-9][0-9]*$/.test(uid)) {
-    createMessage({ text: '请先登录酸橙云账号', type: 'error' })
-    return
+    throw new Error('请先登录酸橙云账号')
   }
 
   // 以最新账号列表为准，第三方个人存档也占用同一组数字后缀。
-  const { data: accounts } = await listAkAccounts()
+  const { data: accounts } = await listAkAccounts(true)
+  if (!Array.isArray(accounts)) throw new Error('游戏档案加载失败')
   akAccounts.value = accounts ?? []
   const profiles = akAccounts.value.filter((account) => account.source !== 'skland')
   const pending = profiles.find(
     (account) => account.akUid === pendingSaveAsUid.value && account.akUid.startsWith(`${uid}_`),
   )
   if (pending) return pending
+  if (pendingSaveAsUid.value) throw new Error('暂未读取到新档案，请刷新后核对')
 
-  pendingSaveAsUid.value = ''
   const used = new Set(profiles.map((profile) => profile.akUid))
   const subaccountUid = Array.from({ length: 10 }, (_, suffix) => `${uid}_${suffix}`).find(
     (candidate) => !used.has(candidate),
   )
   if (!subaccountUid) {
-    createMessage({ text: '0–9 的存档位均已占用，请删除一个存档后再试。', type: 'error' })
-    return
+    throw new Error('10 个档案位均已占用，请删除一个档案后再试')
   }
 
-  const { data: created } = await createAkProfile(subaccountUid)
+  const { data: created } = await createAkProfile(subaccountUid, undefined, true)
   if (created.subaccountUid !== subaccountUid || created.source !== 'custom') {
-    createMessage({ text: '该存档位已被占用，请重新另存为。', type: 'error' })
-    return
+    throw new Error('该档案位已被占用，请重新创建')
   }
   pendingSaveAsUid.value = created.subaccountUid
-  const { data: refreshed } = await listAkAccounts()
+  const { data: refreshed } = await listAkAccounts(true)
   akAccounts.value = refreshed ?? []
   const profile = akAccounts.value.find(
     (account) => account.akUid === created.subaccountUid && account.source !== 'skland',
   )
   if (!profile) {
-    createMessage({ text: '存档已创建，暂未读取到新存档，请重试上传。', type: 'error' })
+    throw new Error('暂未读取到新档案，请刷新后核对')
   }
   return profile
 }
@@ -218,31 +228,50 @@ async function uploadOperators(mode: UploadMode, rows: AkOperatorVO[]): Promise<
   if (isUploading.value || cloudAccountsLoading.value || !rows.length) return
   const operators = rows.map(toOperatorSaveItem)
   uploadMode.value = mode
+  jsonResult.value = undefined
+  let target: ArknightsImportTarget | undefined
   try {
     const destination =
       mode === 'overwrite' ? selectedAccount.value?.target : await prepareSaveAsProfile()
-    if (!destination) return
+    if (!destination) throw new Error('请选择目标档案')
 
     const { akUid, source } = destination
+    target = { game: 'arknights', akUid, source }
     const { data } = await saveAkOperators(
       source === 'skland'
         ? { source: 'skland', playerInfo: { akUid }, operators }
         : { source, subaccountInfo: { subaccountUid: akUid }, operators },
+      true,
     )
     if (source !== 'skland' && akUid === pendingSaveAsUid.value) pendingSaveAsUid.value = ''
     if (mode === 'save-as') selectedJsonKey.value = `${source}:${akUid}`
     previewRevision.value += 1
     const { createdCount, updatedCount, unchangedCount } = data
-    createMessage({
-      text: `已上传到存档 ${akUid}，新增 ${createdCount}、更新 ${updatedCount}、未变化 ${unchangedCount}`,
-      type: 'success',
-    })
-  } catch {
-    if (mode === 'save-as' && pendingSaveAsUid.value) {
-      createMessage({
-        text: `存档 ${pendingSaveAsUid.value} 已创建，再次点击「另存为新存档」可重试上传。`,
-        type: 'info',
-      })
+    jsonResult.value = {
+      game: 'arknights',
+      ok: true,
+      destination: target,
+      summary:
+        createdCount || updatedCount
+          ? `新增 ${createdCount}、更新 ${updatedCount}、未变化 ${unchangedCount}`
+          : '数据无变化',
+    }
+  } catch (e) {
+    const cause = e as { code?: string | number; msg?: string; message?: string } | null
+    const created = mode === 'save-as' && pendingSaveAsUid.value
+    const message = cause?.msg || cause?.message || '请稍后再试'
+    jsonResult.value = {
+      game: 'arknights',
+      ok: false,
+      destination: target,
+      unconfirmed:
+        !!target && ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'].includes(String(cause?.code)),
+      error: {
+        game: 'arknights',
+        stage: 'upload',
+        code: cause?.code,
+        message: created ? `档案 ${created} 已创建，数据未确认写入。${message}` : message,
+      },
     }
   } finally {
     uploadMode.value = null
@@ -253,13 +282,16 @@ async function loadCloudAccounts(): Promise<void> {
   cloudAccountsLoading.value = true
   cloudAccountsError.value = ''
 
-  const [akResult, efResult] = await Promise.allSettled([listAkAccounts(), listEfAccounts()])
+  const [akResult, efResult] = await Promise.allSettled([
+    listAkAccounts(true),
+    listEfAccounts(true),
+  ])
   akAccountsUnavailable.value = akResult.status === 'rejected'
   if (akResult.status === 'fulfilled') akAccounts.value = akResult.value.data ?? []
   if (efResult.status === 'fulfilled') efAccounts.value = efResult.value
 
   if (akResult.status === 'rejected' || efResult.status === 'rejected') {
-    cloudAccountsError.value = '酸橙云账号状态读取失败，暂时无法完成已有账号匹配。'
+    cloudAccountsError.value = '部分游戏档案加载失败，暂时无法自动匹配。'
   }
   cloudAccountsLoading.value = false
 }
@@ -268,15 +300,16 @@ void loadCloudAccounts()
 </script>
 
 <template>
-  <div class="gamedata-import-page">
+  <div class="common-data-page">
     <SecondaryPageHeader
       title-id="gamedata-import-title"
       kicker="DATA IMPORT"
       title-a="数据导入"
+      description="从森空岛或 MAA 导入游戏数据"
       visual-icon="mdi-database-import-outline"
     />
 
-    <div class="gamedata-import-tabs-wrap">
+    <div class="operator-editor-section">
       <nav class="gamedata-import-tabs" role="tablist" aria-label="数据导入方式">
         <button
           v-for="tab in tabs"
@@ -291,6 +324,8 @@ void loadCloudAccounts()
           :disabled="isUploading"
           @click="selectTab(tab.id)"
         >
+          <img v-if="tab.id === 'skland'" :src="sklandIcon" alt="" width="24" height="24" />
+          <v-icon v-else icon="mdi-code-braces" size="24" aria-hidden="true" />
           {{ tab.label }}
         </button>
       </nav>
@@ -298,7 +333,7 @@ void loadCloudAccounts()
 
     <section
       id="gamedata-import-tab-panel"
-      class="gamedata-import-tab-panel"
+      class="operator-editor-section gamedata-import-tab-panel"
       role="tabpanel"
       :aria-label="tabs.find((tab) => tab.id === activeTab)?.label"
       :aria-labelledby="`gamedata-import-tab-${activeTab}`"
@@ -330,33 +365,34 @@ void loadCloudAccounts()
                 alt=""
                 aria-hidden="true"
               />
-              <label id="json-target-title" for="json-target-account">选择存档</label>
+              <label id="json-target-title" for="json-target-account">选择目标档案</label>
             </div>
             <span v-if="cloudAccountsLoading" class="gamedata-import-json-target-loading">
-              正在读取云端账号…
+              正在加载游戏档案…
             </span>
           </div>
 
           <div v-if="akAccountsUnavailable" class="gamedata-import-json-target-error" role="alert">
-            无法读取云端账号，当前可预览 MAA 练度。
+            游戏档案加载失败，仍可预览导入数据
           </div>
           <select
             id="json-target-account"
             v-model="selectedJsonKey"
+            @change="jsonResult = undefined"
             class="gamedata-import-json-account-select"
             :disabled="cloudAccountsLoading || isUploading"
             aria-describedby="json-target-hint"
           >
-            <option value="">请选择存档</option>
+            <option value="">请选择目标档案</option>
             <option v-for="option in jsonAccountOptions" :key="option.key" :value="option.key">
               {{ option.label }}
             </option>
           </select>
           <div id="json-target-hint" class="gamedata-import-json-status">
             <span>
-              1、可选择存档更新或者新建存档
+              可更新已有档案或创建新档案
               <br />
-              2、选择存档后再导入MAA JSON会进行合并，各练度字段取较高值
+              与现有数据合并时，各项练度取较高值
             </span>
           </div>
         </section>
@@ -382,6 +418,7 @@ void loadCloudAccounts()
         ></textarea>
 
         <div
+          v-if="fileError || maaInput.error || maaInput.operators"
           class="gamedata-import-json-status"
           :class="{ 'is-error': fileError || maaInput.error, 'is-success': previewImport }"
           role="status"
@@ -389,12 +426,12 @@ void loadCloudAccounts()
           <span v-if="fileError || maaInput.error">{{ fileError || maaInput.error }}</span>
           <span v-else-if="maaInput.operators">
             识别到 {{ maaInput.operators.length }} 条已拥有干员记录。
-            与所选存档重复的干员，各练度字段取较高值。
           </span>
-          <span v-else>等待选择或粘贴 MAA 干员识别 JSON。</span>
         </div>
 
+        <ImportResults v-if="jsonResult" :results="[jsonResult]" @restart="restartJson" />
         <AkOperatorPreview
+          v-if="!jsonResult?.ok"
           :key="JSON.stringify([selectedAccount?.key, previewRevision])"
           :destination="selectedAccount?.target"
           :imported="previewImport"
@@ -404,38 +441,22 @@ void loadCloudAccounts()
           @save-as="uploadOperators('save-as', $event)"
         />
       </div>
-
-      <GamePatIssuePanel
-        v-else
-        :ak-accounts="akAccounts"
-        :ef-accounts="efAccounts"
-        :accounts-loading="cloudAccountsLoading"
-        :accounts-error="cloudAccountsError"
-      />
     </section>
   </div>
 </template>
 
 <style scoped>
-.gamedata-import-page {
-  width: min(1280px, 100%);
-  margin: 0 auto;
-  padding: 40px 32px 72px;
-}
-
-.gamedata-import-tabs-wrap {
-  margin-top: 28px;
-}
-
 .gamedata-import-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
 .gamedata-import-tab {
   display: flex;
-  min-height: 88px;
+  min-height: 64px;
+  gap: 10px;
+  justify-content: center;
   align-items: center;
   padding: 16px 18px;
   border: 1px solid var(--site-line);
@@ -452,7 +473,6 @@ void loadCloudAccounts()
     transform 160ms ease;
 }
 
-.gamedata-import-tab:hover,
 .gamedata-import-tab.active {
   border-color: var(--site-ink);
   background: var(--site-accent-soft);
@@ -472,7 +492,6 @@ void loadCloudAccounts()
 
 .gamedata-import-tab-panel {
   min-width: 0;
-  margin-top: 28px;
 }
 
 .gamedata-import-json-panel {
@@ -625,18 +644,11 @@ void loadCloudAccounts()
 }
 
 @media (max-width: 760px) {
-  .gamedata-import-page {
-    padding: 24px 16px 48px;
-  }
-
-  .gamedata-import-tabs-wrap {
-    margin-top: 20px;
-  }
-
   .gamedata-import-tab {
-    min-height: 72px;
-    padding: 12px 10px;
-    font-size: 11px;
+    min-height: 56px;
+    padding: 10px 4px;
+    gap: 5px;
+    font-size: 12px;
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
