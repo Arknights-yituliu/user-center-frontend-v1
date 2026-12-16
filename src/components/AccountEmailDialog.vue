@@ -72,7 +72,7 @@ async function send(key: keyof typeof codes) {
   try {
     if (key === 'old') await sendChangeEmailCode()
     else {
-      await sendEmailCode(recipient, 'register')
+      await sendEmailCode(recipient, 'email')
       lastRecipient.value = recipient
     }
     if (!form.value && !open.value) return

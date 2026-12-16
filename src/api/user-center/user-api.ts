@@ -151,11 +151,14 @@ export function getUserProfile(silent = false): Promise<TclResponse<TclProfileVO
 
 /**
  * 发送邮箱验证码（TCL POST /auth/send-code，文档 3.0 节）
- * 限流：同一 IP 最小间隔 60s，同一邮箱最小间隔 5 分钟
+ * 限流：同一邮箱跨用途共用 60 秒发送间隔，验证码有效期 5 分钟
  * @param email 目标邮箱
- * @param usage 用途标识：register=注册/邮箱绑定、login=登录
+ * @param usage 用途标识：register=注册、login=登录、email=邮箱管理、reset=重置密码
  */
-export function sendEmailCode(email: string, usage = 'register'): Promise<TclResponse> {
+export function sendEmailCode(
+  email: string,
+  usage: 'register' | 'login' | 'email' | 'reset',
+): Promise<TclResponse> {
   return tclRequest({
     method: 'POST',
     url: '/auth/send-code',
@@ -217,7 +220,7 @@ export function updateProfile(data: { nickname?: string; avatar?: string }): Pro
 /**
  * 绑定邮箱（TCL POST /user/email/bind，文档 3.6.1 节，需登录，仅无邮箱账号可绑）
  * @param email 新邮箱（全局唯一）
- * @param code 发到该邮箱的验证码（先调 sendEmailCode，usage=register）
+ * @param code 发到该邮箱的验证码（先调 sendEmailCode，usage=email）
  */
 export function bindEmail(email: string, code: string): Promise<TclResponse> {
   return tclRequest({
@@ -230,7 +233,7 @@ export function bindEmail(email: string, code: string): Promise<TclResponse> {
 /**
  * 发送换绑邮箱验证码（TCL POST /user/email/send-change-code，需登录，无参数）
  * 验证码由服务端发到当前绑定邮箱（前端只持有脱敏邮箱，无需也不能传邮箱）
- * 绑定邮箱发码仍走 sendEmailCode（usage=register）
+ * 绑定邮箱发码仍走 sendEmailCode（usage=email）
  */
 export function sendChangeEmailCode(): Promise<TclResponse> {
   return tclRequest({
@@ -244,7 +247,7 @@ export function sendChangeEmailCode(): Promise<TclResponse> {
  * 旧邮箱由服务端以当前绑定为准，前端无需（也不应）回传，只需旧邮箱验证码
  * @param oldCode 发到旧邮箱（当前绑定邮箱）的验证码（先调 sendChangeEmailCode）
  * @param newEmail 新邮箱（全局唯一）
- * @param newCode 发到新邮箱的验证码（先调 sendEmailCode，usage=register）
+ * @param newCode 发到新邮箱的验证码（先调 sendEmailCode，usage=email）
  */
 export function changeEmail(
   oldCode: string,

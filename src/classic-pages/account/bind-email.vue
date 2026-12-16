@@ -96,7 +96,7 @@ async function toSendOldCode() {
 }
 
 /**
- * 发送新邮箱验证码（TCL POST /auth/send-code usage=register，发到新邮箱）
+ * 发送新邮箱验证码（TCL POST /auth/send-code usage=email，发到新邮箱）
  */
 async function toSendNewCode() {
     const newEmail = inputContent.value.newEmail
@@ -109,7 +109,7 @@ async function toSendNewCode() {
     }
     sendNewCodeLoading.value = true
     try {
-        await sendEmailCode(newEmail, "register")
+        await sendEmailCode(newEmail, "email")
         createMessage({text: "验证码已发送到新邮箱", type: "success"})
         startCountdown(newCodeCountdown)
     } catch {

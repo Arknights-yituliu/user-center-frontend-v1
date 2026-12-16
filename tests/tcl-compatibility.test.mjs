@@ -368,3 +368,21 @@ test('reset checks the formal session without assuming it belongs to the reset a
     assert.equal(api.sessionExpired.value, !valid)
   }
 })
+
+test('email management uses email verification and the old address has a separate endpoint', async () => {
+  const { user, calls } = setupOAuth()
+  await user.sendEmailCode('new@example.test', 'email')
+  await user.sendChangeEmailCode()
+  assert.equal(calls[0].data.usage, 'email')
+  assert.equal(calls[1].url, '/user/email/send-change-code')
+  assert.equal(calls[1].headers.Authorization, 'Bearer existing-session')
+  for (const name of [
+    'components/AccountEmailDialog',
+    'classic-pages/account/bind-email',
+    'console/pages/AccountPage',
+  ]) {
+    const source = readFileSync(new URL('../src/' + name + '.vue', import.meta.url), 'utf8')
+    assert.match(source, /await sendEmailCode\([^,]+, ['"]email['"]\)/)
+    assert.match(source, /await sendChangeEmailCode\(\)/)
+  }
+})

@@ -58,7 +58,7 @@ function requestCode(target: 'old' | 'new'): void {
     else {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
         throw new Error('请输入有效的新邮箱。')
-      await sendEmailCode(email.value.trim(), 'register')
+      await sendEmailCode(email.value.trim(), 'email')
     }
     remaining.value[target] = 60
     codeAction.notice.value = '验证码已发送。'
