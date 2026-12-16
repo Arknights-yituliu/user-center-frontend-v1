@@ -3,7 +3,7 @@
  *
  * 会话存取与统一请求封装（tclRequest）见 ./request，本文件只保留业务接口。
  */
-import { clearTclSession, tclRequest, type TclResponse } from './request'
+import { clearTclSession, getTclToken, tclRequest, type TclResponse } from './request'
 
 /** 登录/注册成功后返回的会话数据（LoginVO） */
 export interface TclSessionVO {
@@ -62,12 +62,14 @@ export interface TclTicketVO {
  * 2. 无论成功与否都清除本地 TCL 会话（token 可能已过期/被踢，本地必须清）
  */
 export async function logoutTclSession(): Promise<void> {
+  const token = getTclToken()
+  if (!token) return
   try {
-    await tclRequest({ method: 'POST', url: '/auth/logout' })
+    await tclRequest({ method: 'POST', url: '/auth/logout', token })
   } catch {
     // 登出失败（如 token 已失效）不阻断本地清除
   } finally {
-    clearTclSession()
+    if (token === getTclToken()) clearTclSession()
   }
 }
 
@@ -112,8 +114,8 @@ export function getOAuthTicket(token = ''): Promise<TclResponse<TclTicketVO>> {
 /**
  * 获取当前登录用户资料（TCL GET /user/profile，文档 3.3 节）
  */
-export function getUserProfile(): Promise<TclResponse<TclProfileVO>> {
-  return tclRequest<TclProfileVO>({ method: 'GET', url: '/user/profile' })
+export function getUserProfile(silent = false): Promise<TclResponse<TclProfileVO>> {
+  return tclRequest<TclProfileVO>({ method: 'GET', url: '/user/profile', silent })
 }
 
 /**
@@ -151,12 +153,20 @@ export function sendResetCode(account: string): Promise<TclResponse> {
  * @param code 收到的验证码
  * @param newPassword 新密码（6-32 位，仅数字、字母、@、下划线）
  */
-export function resetPassword(account: string, code: string, newPassword: string): Promise<TclResponse> {
+export function resetPassword(
+  account: string,
+  code: string,
+  newPassword: string,
+): Promise<TclResponse> {
   return tclRequest({
     method: 'POST',
     url: '/auth/reset-password',
     data: { account, code, newPassword },
     auth: false,
+  }).then(async (response) => {
+    // 重置可能针对另一个账号。只根据当前会话的服务端校验结果决定是否失效。
+    if (getTclToken()) await getUserProfile(true).catch(() => undefined)
+    return response
   })
 }
 

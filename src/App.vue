@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { getTclToken, getTclUid } from './api/user-center/request'
+import { getTclToken, getTclUid, sessionExpired, syncRestoredSession } from './api/user-center/request'
 import { accountIdentity, loadAccountProfile } from './composables/accountIdentity'
 import { useLogout } from './composables/useLogout'
 import arknightsIcon from './assets/ak.webp'
@@ -11,6 +11,12 @@ import ClassicShell from './components/ClassicShell.vue'
 const route = useRoute()
 const { loggingOut, handleLogout } = useLogout()
 const loggedIn = ref(!!getTclToken())
+onMounted(() => window.addEventListener('storage', syncRestoredSession))
+onUnmounted(() => window.removeEventListener('storage', syncRestoredSession))
+watch(sessionExpired, (expired) => {
+  loggedIn.value = !expired && Boolean(getTclToken())
+  if (expired) accountIdentity.value = null
+})
 const accountMenuOpen = ref(false)
 const avatarFailed = ref(false)
 const displayName = computed(() => accountIdentity.value?.nickname || '我的账号')
@@ -135,6 +141,17 @@ function closeMobileNavigation(): void {
 
 <template>
   <v-app>
+    <v-snackbar :model-value="sessionExpired" :timeout="-1" location="top" multi-line>
+      登录已失效。请在新标签页登录原账号，再回到此页继续操作。未保存的内容仅保留在当前页面。
+      <template #actions>
+        <a
+          :href="classicMode ? '/classic/account/login' : route.meta.console ? '/console/login' : '/login'"
+          target="_blank"
+          rel="noopener"
+          class="text-white px-3"
+        >重新登录</a>
+      </template>
+    </v-snackbar>
     <ClassicShell v-if="classicMode" />
     <RouterView v-else-if="route.meta.console" />
     <div v-else class="site-shell" :class="{ 'site-shell-landing': isLanding }">
@@ -333,7 +350,7 @@ function closeMobileNavigation(): void {
       </header>
 
       <main class="site-main" :class="{ 'site-main-landing': isLanding }">
-        <RouterView />
+        <RouterView :key="route.meta.authFlow ? route.fullPath : undefined" />
       </main>
     </div>
   </v-app>

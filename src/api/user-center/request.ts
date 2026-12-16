@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import axios from 'axios'
 import type { Method } from 'axios'
 import { createMessage } from '../../utils/message'
@@ -17,6 +18,24 @@ const TCL_TOKEN_KEY = 'UC_TOKEN'
 const TCL_UID_KEY = 'UC_UID'
 /** OAuth 授权流程的临时 token key：与正式会话 UC_TOKEN 隔离，授权完成回跳第三方前清除，不污染本机已登录会话 */
 const TCL_TMP_TOKEN_KEY = 'UC_TMP_TOKEN'
+
+// 只在当前页面记录失效账号。另一个标签页重新登录后，不自动重发原请求。
+export const sessionExpired = ref(false)
+let expiredUid = ''
+
+export function syncRestoredSession() {
+  if (sessionExpired.value && getTclToken() && expiredUid && getTclUid() === expiredUid) {
+    expiredUid = ''
+    sessionExpired.value = false
+  }
+}
+
+function expireSession(token: string) {
+  if (!token || token !== getTclToken()) return
+  expiredUid = getTclUid()
+  clearTclSession()
+  sessionExpired.value = true
+}
 
 /** TCL 服务统一响应结构 */
 export interface TclResponse<T = unknown> {
@@ -93,6 +112,8 @@ export function clearTclTmpToken(): void {
 export function setTclSession(token: string, uid: string | number): void {
   localStorage.setItem(TCL_TOKEN_KEY, token)
   localStorage.setItem(TCL_UID_KEY, uid ? String(uid) : '')
+  expiredUid = ''
+  sessionExpired.value = false
 }
 
 /**
@@ -117,20 +138,24 @@ export function tclRequest<T = unknown>({
   url = '',
   data = null,
   auth = true,
-  token = '',
+  token,
   baseUrl = TCL_BASE_URL,
   silent = false,
 }: TclRequestConfig = {}): Promise<TclResponse<T>> {
   return new Promise((resolve, reject) => {
     // 来源客户端标识：登录/注册据此写入会话，其余接口用于客户端维度隔离与审计
     const headers: Record<string, string> = { 'TCL-Client-Id': TCL_CLIENT_ID }
-    if (auth) {
-      // 读取优先级：显式传入的 token（内存会话）> OAuth 授权流程临时 token > 正式会话 token
-      const authToken = token || getTclTmpToken() || getTclToken()
-      if (authToken) {
-        headers['Authorization'] = `Bearer ${authToken}`
+    const authToken = auth ? (token ?? getTclToken()) : ''
+    // 确认单归属不符也可能返回 80001，不能据此注销正式账号。
+    const ordinary = auth && !url.startsWith('/oauth2/') && url !== '/auth/logout'
+    if (ordinary && sessionExpired.value) {
+      syncRestoredSession()
+      if (sessionExpired.value) {
+        reject({ code: 80001, msg: '请在新标签页重新登录原账号后再操作。' })
+        return
       }
     }
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`
     axios({
       baseURL: baseUrl,
       method,
@@ -138,22 +163,28 @@ export function tclRequest<T = unknown>({
       data,
       headers,
       timeout: 15000,
-      // 保留跨域 Cookie 支持；OAuth 登录回跳通过 tcl_ticket 查询参数传递一次性票据
-      withCredentials: true,
+      withCredentials: false,
     })
       .then((response) => {
         const body = response.data as TclResponse<T>
         if (body && body.code === 200) {
           resolve(body)
         } else {
-          const msg = (body && body.msg) || '请求失败'
-          if (!silent) createMessage({ text: msg, type: 'error' })
-          reject(body)
+          const error = body
+          if (ordinary && (error?.code === 80001 || error?.code === 80002)) {
+            expireSession(authToken)
+          } else if (!silent) createMessage({ text: error?.msg || '请求失败', type: 'error' })
+          reject(error)
         }
       })
       .catch((error: unknown) => {
         let msg = '网络错误'
         if (axios.isAxiosError(error)) {
+          if (ordinary && error.response?.status === 401) {
+            expireSession(authToken)
+            reject(error)
+            return
+          }
           if (error.response) {
             msg = `HTTP ${error.response.status}`
           } else if (error.code === 'ECONNABORTED') {

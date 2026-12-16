@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { getTclToken } from '../api/user-center/request'
+import { getTclToken, sessionExpired } from '../api/user-center/request'
 import { logoutTclSession } from '../api/user-center/user-api'
 import './console.css'
 
@@ -61,6 +61,9 @@ const loginTo = computed(() => ({ name: 'CONSOLE_LOGIN', query: { returnTo: rout
 
 watch(mobile, () => {
   navOpen.value = false
+})
+watch(sessionExpired, (expired) => {
+  session.value = !expired && Boolean(getTclToken())
 })
 watch(
   () => route.fullPath,

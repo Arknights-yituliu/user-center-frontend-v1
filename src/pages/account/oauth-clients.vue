@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getTclToken } from '../../api/user-center/request'
 import {
   deleteOAuthClient,
   listOAuthClients,
@@ -264,11 +263,6 @@ function grantTypeLabel(grantType: OAuthGrantType): string {
 }
 
 onMounted(async () => {
-  if (!getTclToken()) {
-    createMessage({ text: '请先登录', type: 'warning' })
-    await router.push({ name: 'LOGIN' })
-    return
-  }
   await Promise.allSettled([loadClients(), loadScopes()])
 })
 
@@ -294,11 +288,8 @@ async function loadClients(): Promise<void> {
   try {
     const response = await listOAuthClients()
     clients.value = response.data || []
-  } catch (error) {
-    const tclError = error as { code?: number } | null
-    if (tclError && (tclError.code === 80001 || tclError.code === 80002)) {
-      await router.push({ name: 'LOGIN' })
-    }
+  } catch {
+    // 请求层统一处理登录失效，保留已加载的内容。
   } finally {
     pageLoading.value = false
   }

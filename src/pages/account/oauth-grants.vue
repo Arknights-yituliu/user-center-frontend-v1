@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { getTclToken } from '../../api/user-center/request'
 import {
   listOAuthGrants,
   revokeOAuthGrant,
@@ -9,7 +7,6 @@ import {
 } from '../../api/user-center/oauth-client-api'
 import { createMessage } from '../../utils/message'
 
-const router = useRouter()
 const pageLoading = ref(false)
 const groups = ref<OAuthGrantGroup[]>([])
 
@@ -17,13 +14,8 @@ const revokeDialog = ref(false)
 const revokeLoading = ref(false)
 const revokeTarget = ref<OAuthGrantGroup | null>(null)
 
-/** 页面加载：未登录先引导登录，随后拉取我的授权应用列表 */
+/** 页面加载：拉取我的授权应用列表 */
 onMounted(async () => {
-  if (!getTclToken()) {
-    createMessage({ text: '请先登录', type: 'warning' })
-    await router.push({ name: 'LOGIN' })
-    return
-  }
   await loadGrants()
 })
 
@@ -33,11 +25,8 @@ async function loadGrants(): Promise<void> {
   try {
     const response = await listOAuthGrants()
     groups.value = response.data || []
-  } catch (error) {
-    const tclError = error as { code?: number } | null
-    if (tclError && (tclError.code === 80001 || tclError.code === 80002)) {
-      await router.push({ name: 'LOGIN' })
-    }
+  } catch {
+    // 请求层统一处理登录失效，保留已加载的内容。
   } finally {
     pageLoading.value = false
   }

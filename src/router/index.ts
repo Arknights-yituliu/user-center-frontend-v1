@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import UserView from '../pages/UserView.vue'
 import AccountView from '../pages/account.vue'
-import { getTclToken } from '../api/user-center/request'
+import { getTclToken, sessionExpired } from '../api/user-center/request'
 import ProjectsView from '../pages/ProjectsView.vue'
 import ColorView from '../pages/ColorView.vue'
 import UIPreviewView from '../pages/UIPreviewView.vue'
@@ -454,6 +454,8 @@ router.beforeEach((to, from) => {
 
   // 受保护页面在开发和生产环境都要求有效登录态。
   if (to.meta.requiresAuth && !getTclToken()) {
+    // 会话失效时，关闭弹窗等仅修改当前页查询参数的操作不应触发登录跳转。
+    if (sessionExpired.value && to.path === from.path) return true
     const login = to.meta.console ? 'CONSOLE_LOGIN' : 'LOGIN'
     return {
       name: to.meta.classicShell ? 'CLASSIC_LOGIN' : login,

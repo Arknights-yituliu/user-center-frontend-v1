@@ -47,12 +47,8 @@ async function loadProfile(): Promise<void> {
     if (response.data) {
       profile.value = { ...profile.value, ...response.data }
     }
-  } catch (error) {
-    const err = error as { code?: number } | null
-    if (err && (err.code === 80001 || err.code === 80002)) {
-      router.push({ name: 'LOGIN' })
-      return
-    }
+  } catch {
+    // 请求层统一处理登录失效，保留已加载的内容。
   } finally {
     pageLoading.value = false
   }

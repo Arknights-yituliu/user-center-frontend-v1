@@ -2,13 +2,14 @@
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AccountEmailDialog from '../components/AccountEmailDialog.vue'
-import { getTclToken } from '../api/user-center/request'
 import { updateProfile, type TclProfileVO } from '../api/user-center/user-api'
 import { loadAccountProfile, syncNickname } from '../composables/accountIdentity'
 import { createMessage } from '../utils/message'
 import { copyText } from '../utils/copy-text'
 import { accountTime } from '../utils/account-display'
 import { useLogout } from '../composables/useLogout'
+
+defineOptions({ name: 'AccountPage' })
 
 const router = useRouter()
 const route = useRoute()
@@ -50,11 +51,6 @@ async function copyUid() {
 }
 
 async function loadProfile(): Promise<void> {
-  if (!getTclToken()) {
-    router.replace({ name: 'LOGIN', query: { returnTo: route.fullPath } })
-    return
-  }
-
   pageLoading.value = true
   try {
     const response = await loadAccountProfile()
@@ -62,11 +58,8 @@ async function loadProfile(): Promise<void> {
     if (data?.uid && typeof data.nickname === 'string') {
       profile.value = { ...data, email: data.email ?? null }
     }
-  } catch (error) {
-    const err = error as { code?: number; response?: { status?: number } } | null
-    if (err?.code === 80001 || err?.code === 80002 || err?.response?.status === 401) {
-      await router.replace({ name: 'LOGIN', query: { returnTo: route.fullPath } })
-    }
+  } catch {
+    // 登录失效时保留当前资料和未提交的编辑。
   } finally {
     pageLoading.value = false
   }

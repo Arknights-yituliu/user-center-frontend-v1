@@ -304,10 +304,8 @@ async function loadAccounts(): Promise<void> {
   accountsLoading.value = true
   try {
     const [ak, ef] = await Promise.allSettled([listAkAccounts(), listEfAccounts()])
-    for (const result of [ak, ef]) {
-      if (result.status === 'rejected' && [80001, 80002].includes(result.reason?.code))
-        isLoggedIn.value = false
-    }
+    if ([ak, ef].some(result => result.status === 'rejected' &&
+      [80001, 80002].includes(result.reason?.code)) && accountBases.value.length) return
     const akList = ak.status === 'fulfilled' ? ak.value.data : null
     const efList = ef.status === 'fulfilled' ? ef.value : null
     accountErrors.value = []
@@ -331,14 +329,8 @@ async function loadPats(): Promise<void> {
     if (!Array.isArray(response.data)) throw new Error('Token 列表格式异常')
     pats.value = response.data
     tokenStatus.value = 'ready'
-  } catch (error) {
+  } catch {
     tokenStatus.value = 'failed'
-    pats.value = []
-    const tclError = error as { code?: number } | null
-    if (tclError && (tclError.code === 80001 || tclError.code === 80002)) {
-      isLoggedIn.value = false
-      createMessage({ text: '登录已失效，请重新登录', type: 'warning' })
-    }
   }
 }
 

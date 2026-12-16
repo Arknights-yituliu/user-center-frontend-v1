@@ -41,7 +41,6 @@ const editNicknameLoading = ref(false)
 
 /**
  * 页面初始化：拉取当前用户资料（TCL GET /user/profile）
- * token 失效（80001/80002）时引导重新登录
  */
 onMounted(async () => {
   try {
@@ -50,13 +49,8 @@ onMounted(async () => {
       // 用接口返回的真实资料覆盖占位数据
       profile.value = { ...profile.value, ...resp.data }
     }
-  } catch (e) {
-    // 类型收窄：TCL 统一错误结构含 code/msg，token 失效（80001/80002）时引导重新登录
-    const err = e as { code?: number } | null
-    if (err && (err.code === 80001 || err.code === 80002)) {
-      router.push({ name: 'LOGIN' })
-      return
-    }
+  } catch {
+    // 请求层统一处理登录失效，保留已加载的内容。
   } finally {
     pageLoading.value = false
   }

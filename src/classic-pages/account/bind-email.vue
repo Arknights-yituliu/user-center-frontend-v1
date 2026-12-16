@@ -1,8 +1,6 @@
-<script setup>
+<script setup lang="ts">
 import {ref, computed, onMounted} from "vue";
 import {createMessage} from "../../utils/message";
-import {useRouter} from "vue-router";
-import { getTclToken } from "../../api/user-center/request";
 import {
     getUserProfile,
     sendEmailCode,
@@ -11,13 +9,11 @@ import {
     changeEmail,
 } from "../../api/user-center/user-api";
 
-const router = useRouter()
-
 /** 页面加载状态（拉取用户资料期间展示加载） */
 const pageLoading = ref(true)
 
 /** 当前绑定邮箱（null 表示未绑定，决定 绑定/换绑 模式） */
-const currentEmail = ref(null)
+const currentEmail = ref<string | null>(null)
 
 /** 是否为绑定模式（无邮箱账号走绑定，有邮箱账号走换绑） */
 const isBindMode = computed(() => !currentEmail.value)
@@ -34,7 +30,7 @@ const submitLoading = ref(false)
 const sendOldCodeLoading = ref(false)
 const sendNewCodeLoading = ref(false)
 
-/** 旧/新邮箱验证码发送倒计时（秒），服务端限流同一 IP 最小间隔 60s */
+/** 旧/新邮箱验证码发送倒计时（秒），同一邮箱跨用途共用 60 秒间隔 */
 const oldCodeCountdown = ref(0)
 const newCodeCountdown = ref(0)
 
@@ -42,7 +38,7 @@ const newCodeCountdown = ref(0)
 const EMAIL_REG = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** 基础非空校验 */
-function checkField(value, label) {
+function checkField(value: string, label: string) {
     if (!value) {
         createMessage({text: `${label}不能为空`, type: "warning"})
         return false
@@ -54,7 +50,7 @@ function checkField(value, label) {
  * 启动指定倒计时（60s，发送验证码成功后调用）
  * @param {import('vue').Ref<number>} countdownRef 倒计时 ref
  */
-function startCountdown(countdownRef) {
+function startCountdown(countdownRef: import('vue').Ref<number>) {
     countdownRef.value = 60
     const timer = setInterval(() => {
         countdownRef.value--
@@ -66,23 +62,13 @@ function startCountdown(countdownRef) {
 
 /**
  * 页面初始化：校验 TCL 登录态，拉取用户资料判断 绑定/换绑 模式
- * 未登录跳转登录页
  */
 onMounted(async () => {
-    if (!getTclToken()) {
-        createMessage({text: "请先登录", type: "warning"})
-        router.push({name: "LOGIN"})
-        return
-    }
     try {
         const resp = await getUserProfile()
         currentEmail.value = (resp.data && resp.data.email) || null
-    } catch (e) {
-        // 80001/80002 token 失效时引导重新登录
-        if (e && (e.code === 80001 || e.code === 80002)) {
-            router.push({name: "LOGIN"})
-            return
-        }
+    } catch {
+        // 请求层已提示，保留当前页面。
     } finally {
         pageLoading.value = false
     }
