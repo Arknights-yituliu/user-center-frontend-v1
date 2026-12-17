@@ -176,7 +176,10 @@ export function tclRequest<T = unknown>({
     const headers: Record<string, string> = { 'TCL-Client-Id': TCL_CLIENT_ID }
     const authToken = auth ? (token ?? getTclToken()) : ''
     // 确认单归属不符也可能返回 80001，不能据此注销正式账号。
-    const ordinary = auth && !url.startsWith('/oauth2/') && url !== '/auth/logout'
+    const ordinary =
+      auth && baseUrl === TCL_BASE_URL && !url.startsWith('/oauth2/') && url !== '/auth/logout'
+    const formalTicket =
+      auth && baseUrl === TCL_BASE_URL && url === '/oauth2/ticket' && authToken === getTclToken()
     if (ordinary && sessionExpired.value) {
       syncRestoredSession()
       if (sessionExpired.value) {
@@ -200,7 +203,7 @@ export function tclRequest<T = unknown>({
           resolve(body)
         } else {
           const error = normalizeAuthError(url, data, body)
-          if (ordinary && (error?.code === 80001 || error?.code === 80002)) {
+          if ((ordinary || formalTicket) && (error?.code === 80001 || error?.code === 80002)) {
             expireSession(authToken)
           } else if (!silent) createMessage({ text: error?.msg || '请求失败', type: 'error' })
           reject(error)
@@ -209,7 +212,7 @@ export function tclRequest<T = unknown>({
       .catch((error: unknown) => {
         let msg = '网络错误'
         if (axios.isAxiosError(error)) {
-          if (ordinary && error.response?.status === 401) {
+          if ((ordinary || formalTicket) && error.response?.status === 401) {
             expireSession(authToken)
             reject(error)
             return

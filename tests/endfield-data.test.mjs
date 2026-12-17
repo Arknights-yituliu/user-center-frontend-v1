@@ -58,6 +58,31 @@ const ok = (data) => ({ status: 200, data: { code: 0, data } })
 const bridgeOk = (data) => ({ code: 200, data })
 const role = { roleId: '42', serverId: '1', userId: 'account', nickname: '管理员' }
 
+test('Endfield note and deletion use only the selected role and server under a formal session', async () => {
+  const { cloud, requests, responses } = setup()
+  const identity = { roleId: '42+a', serverId: '1&b' }
+  const account = { ...identity, source: 'skland', note: 'old' }
+  const note = '🍊'.repeat(255)
+  responses.push(
+    bridgeOk({ ...identity, note }),
+    bridgeOk({ ...identity, note: null }),
+    bridgeOk({ ...identity, serverId: '2', note }),
+    bridgeOk(null),
+  )
+  await assert.rejects(cloud.updateEfNote(account, note + 'a'), /255/)
+  assert.equal(await cloud.updateEfNote(account, note), note)
+  assert.equal(await cloud.updateEfNote(account, ''), null)
+  await assert.rejects(cloud.updateEfNote(account, note), /不一致/)
+  await cloud.deleteEfProfile(account)
+  assert.equal(requests[0][0].method, 'POST')
+  assert.equal(requests[0][0].url, '/user/ef-accounts/note/update')
+  assert.deepEqual({ ...requests[0][0].data }, { ...identity, note })
+  assert.equal(requests[1][0].data.note, '')
+  assert.equal(requests[3][0].method, 'DELETE')
+  assert.equal(requests[3][0].url, '/user/ef-accounts/profiles?roleId=42%2Ba&serverId=1%26b')
+  assert.ok(requests.every(([config]) => config.token === 'formal-session'))
+})
+
 test('credential input must be a cred,token pair and never touches the network', async () => {
   const { core, requests } = setup()
   const pair = core.resolveCredential(' test-cred , test-token ')
@@ -180,6 +205,17 @@ test('empty or mismatched card data cannot be imported', async () => {
     await assert.rejects(endfield.getEndfieldCardDetail(credential, role), /角色|数据/)
   }
   assert.equal(requests.length, 6)
+})
+
+test('cloud archives require both identity fields and keep same-role servers separate', async () => {
+  const { cloud, responses, requests } = setup()
+  for (const serverId of [undefined, null, '', ' ']) {
+    await assert.rejects(cloud.saveEfPlayerData({ roleId: '42', serverId, playerData: {} }), /服务器/)
+  }
+  assert.equal(requests.length, 0)
+  responses.push({ data: [role, { ...role, serverId: '2' }, { ...role, serverId: '' }, { ...role, roleId: ' ' }] })
+  const accounts = await cloud.listEfAccounts()
+  assert.deepEqual(accounts.map((item) => item.serverId), ['1', '2'])
 })
 
 test('cloud upload preserves complete player data and uses the formal TCL session', async () => {

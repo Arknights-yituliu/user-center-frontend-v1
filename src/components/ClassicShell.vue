@@ -27,20 +27,18 @@ const devNav: NavItem[] = [
 
 const route = useRoute()
 const router = useRouter()
-const loggedIn = ref(!!getTclToken())
+const loggedIn = ref(false)
 const mobileNavOpen = ref(false)
 const hideSidebar = computed(() => !!route.meta.hideSidebar)
 const themeMode = ref<ThemeMode>(getThemeMode())
 
-watch(sessionExpired, (expired) => {
-  loggedIn.value = !expired && Boolean(getTclToken())
-})
 watch(
-  () => route.fullPath,
+  [() => route.fullPath, sessionExpired],
   () => {
-    loggedIn.value = !!getTclToken()
+    loggedIn.value = !sessionExpired.value && !!getTclToken()
     mobileNavOpen.value = false
   },
+  { immediate: true },
 )
 
 function isActive(to: string): boolean {

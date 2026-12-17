@@ -59,6 +59,7 @@ async function openConsent(
     URLSearchParams,
     window: {
       location: { search: '?pending_id=pending-1', replace: (url) => redirects.push(url) },
+      history: { length: 1 },
     },
   })
   const state = module.exports.useOAuthConsent()
@@ -163,6 +164,17 @@ test('consent uses the same temporary session for preview and decision across ta
   options.temporary = 'two'
   await state.submit(false)
   assert.equal(options.temporary, 'two')
+})
+
+test('cancelling consent clears only the temporary session shown on this page', async () => {
+  for (const changed of [false, true]) {
+    const options = { temporary: 'one' }
+    const { state, redirects } = await openConsent(assert.fail, [], [], options)
+    if (changed) options.temporary = 'two'
+    state.cancel()
+    assert.equal(options.temporary, changed ? 'two' : '')
+    assert.equal(redirects[0].name, 'LOGIN')
+  }
 })
 
 test('consent reauthentication only forwards the pending ID to an internal route', async () => {

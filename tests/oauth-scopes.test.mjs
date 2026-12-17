@@ -31,7 +31,7 @@ const projects = loadPageLogic('ProjectsView', [
 
 const projectFor = scope => projects.commonDataProjects.find(p => Object.values(p.scopeCodes).includes(scope))
 
-for (const scenario of ['success', 'expired', 'lost response', 'revoke', 'wrong server', 'multi-scope', 'list failure']) {
+for (const scenario of ['success', 'expired', 'lost response', 'revoke', 'lost revoke', 'wrong server', 'multi-scope', 'list failure']) {
   test(`project reset targets only the confirmed record: ${scenario}`, async () => {
     const scope = 'endfield-data.read'
     const account = { project: projectFor(scope), gameUid: '42', serverId: '2' }
@@ -65,10 +65,11 @@ for (const scenario of ['success', 'expired', 'lost response', 'revoke', 'wrong 
       revokePat: async id => {
         calls.push(['revoke', id])
         records.splice(records.findIndex(r => r.id === id), 1)
+        if (scenario === 'lost revoke') throw new Error('timeout')
       },
     })
     if (scenario === 'list failure') await page.loadPats()
-    const revoke = scenario === 'revoke'
+    const revoke = scenario === 'revoke' || scenario === 'lost revoke'
     const connection = projects.toConnections(account, records)[1]
     if (scenario === 'multi-scope') assert.equal(connection, undefined)
     else page.requestAction(revoke ? '撤销' : '重置', account, connection)
@@ -78,10 +79,39 @@ for (const scenario of ['success', 'expired', 'lost response', 'revoke', 'wrong 
     else assert.deepEqual(calls, [[revoke ? 'revoke' : 'reset', 2], 'list'])
     if (scenario === 'expired') assert.match(notice.value, /失效/)
     if (scenario === 'lost response') assert.match(notice.value, /核对/)
+    if (scenario === 'lost revoke') assert.match(notice.value, /撤销.*核对/)
     assert.equal(visibleTokenId.value, scenario === 'success' ? 3 : null)
-    assert.equal(messages.includes('success'), scenario === 'success' || revoke)
+    assert.equal(messages.includes('success'), scenario === 'success' || scenario === 'revoke')
   })
 }
+
+test('Endfield deletion removes only the linked server and refreshes profiles and PATs', async () => {
+  const first = { roleId: '42', serverId: '1' }
+  const second = { roleId: '42', serverId: '2' }
+  const accounts = { value: [first, second] }
+  const selected = { value: first }
+  const pats = { value: [first, second] }
+  const route = { query: { ...first, tab: 'data' }, hash: '#detail' }
+  const calls = []
+  let replaced
+  const page = loadPageLogic('EndfieldGameDataView', ['key', 'afterDelete'], {
+    accounts, selected, pats, route, archiveQuery: { value: route.query },
+    names: { value: new Map() },
+    router: { replace: (to) => { replaced = to } },
+    isEfProfilePat: (pat, target) => pat.serverId === target.serverId,
+    loadAccounts: () => calls.push('accounts'),
+    loadPats: () => calls.push('pats'),
+  })
+  await page.afterDelete(first)
+  assert.deepEqual(accounts.value, [second])
+  assert.deepEqual(pats.value, [second])
+  assert.equal(selected.value, second)
+  assert.equal(replaced.hash, '#detail')
+  assert.equal(replaced.query.tab, 'data')
+  assert.equal(replaced.query.roleId, undefined)
+  assert.equal(replaced.query.serverId, undefined)
+  assert.deepEqual(calls, ['accounts', 'pats'])
+})
 
 test('Endfield access notices reflect explicit, general and combined permissions', () => {
   const { endfieldAccessHint: hint } = patModule.exports

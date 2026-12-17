@@ -97,7 +97,7 @@ export async function logoutTclSession(): Promise<void> {
   const token = getTclToken()
   if (!token) return
   try {
-    await tclRequest({ method: 'POST', url: '/auth/logout', token })
+    await tclRequest({ method: 'POST', url: '/auth/logout', token, silent: true })
   } catch {
     // 登出失败（如 token 已失效）不阻断本地清除
   } finally {
@@ -153,11 +153,11 @@ export function getUserProfile(silent = false): Promise<TclResponse<TclProfileVO
  * 发送邮箱验证码（TCL POST /auth/send-code，文档 3.0 节）
  * 限流：同一邮箱跨用途共用 60 秒发送间隔，验证码有效期 5 分钟
  * @param email 目标邮箱
- * @param usage 用途标识：register=注册、login=登录、email=邮箱管理、reset=重置密码
+ * @param usage 用途标识：register=注册、login=登录、email=邮箱管理。找回密码走独立的重置接口。
  */
 export function sendEmailCode(
   email: string,
-  usage: 'register' | 'login' | 'email' | 'reset',
+  usage: 'register' | 'login' | 'email',
 ): Promise<TclResponse> {
   return tclRequest({
     method: 'POST',

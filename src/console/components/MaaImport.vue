@@ -32,6 +32,9 @@ const parsed = computed(() => {
 })
 
 onMounted(accounts.load)
+watch(content, () => {
+  pendingArchive.value = undefined
+})
 watch(accounts.data, (list) => {
   if (targetKey.value && list.some((account) => akKey(account) === targetKey.value)) return
   const specified = list.find(

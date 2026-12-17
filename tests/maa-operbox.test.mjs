@@ -231,6 +231,13 @@ function uploadFixture(accounts, { failFirstUpload = false, createError, allocat
 
 const uploadRows = [{ ...roster.defaultOperatorRecord(amiya, 5), owned: 1, level: 80 }]
 
+test('manual and MAA profile allocation make no requests without a formal session', async () => {
+  const { allocateAkProfile } = load('../api/user-center/ak-account-api', {
+    './request': { getTclToken: () => '', tclRequest: assert.fail },
+  })
+  await assert.rejects(allocateAkProfile(assert.fail), /请先登录/)
+})
+
 test('MAA save-as uses the server-assigned UID and adds the created profile before upload', async () => {
   const { upload, calls, selectedJsonKey } = uploadFixture([
     { akUid: '12345_1', source: 'custom' },

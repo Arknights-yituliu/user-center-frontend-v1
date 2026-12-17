@@ -69,7 +69,8 @@ export function oauthLoginRoute(name: unknown, query: LocationQuery) {
   if (typeof name !== 'string' || !hasOAuthQuery(query)) return
   const classic = name.startsWith('CLASSIC_')
   const page = classic ? name.slice('CLASSIC_'.length) : name
-  if (page !== 'LOGIN' && !(page === 'REGISTER' && !parseOAuthFlow(query))) return
+  if (page !== 'LOGIN' && page !== 'REGISTER') return
+  if (page === 'REGISTER' && !('pending_id' in query) && parseOAuthFlow(query)) return
   return { name: classic ? 'CLASSIC_OAUTH_LOGIN' : 'OAUTH_LOGIN', query, replace: true }
 }
 
@@ -95,7 +96,7 @@ export async function continueOAuth(
     createMessage({ type: 'error', text: '未获取到登录票据，请重新发起授权。' })
     return
   }
-  if (temporary && data.requires_consent) setTclTmpToken(token)
+  if (temporary && data.requires_consent !== false) setTclTmpToken(token)
   else clearTclTmpToken()
   // 由换票请求的同一组参数重建地址，去掉旧票据和其他无关参数。
   const target = new URL(authorizeUrl.href)
@@ -109,7 +110,9 @@ export function useOAuthLogin() {
   const router = useRouter()
   const flow = parseOAuthFlow(route.query)
   const token = getTclToken()
-  const checking = ref(Boolean(flow && token))
+  // 确认单补登录必须使用原账号，避免再次选择刚被拒绝的正式会话。
+  const pendingId = flow && 'pendingId' in flow ? flow.pendingId : ''
+  const checking = ref(Boolean(flow && !pendingId && token))
   const currentAccount = ref<TclProfileVO | null>(null)
   const loginLoading = ref(false)
 
@@ -117,7 +120,7 @@ export function useOAuthLogin() {
     if (!checking.value) return
     try {
       const { data } = await getUserProfile(true)
-      if (token === getTclToken()) currentAccount.value = data
+      if (data?.uid && token === getTclToken()) currentAccount.value = data
     } catch {
       // 正式会话失效或无法核实时，允许单独登录授权账号。
     } finally {
@@ -137,11 +140,11 @@ export function useOAuthLogin() {
       await continueOAuth(flow, token, false, router)
     } catch (error) {
       const code = (error as { code?: number })?.code
-      if (code === 80001 || code === 80002) currentAccount.value = null
+      if (code === 80001 || code === 80002 || token !== getTclToken()) currentAccount.value = null
     } finally {
       loginLoading.value = false
     }
   }
 
-  return { flow, checking, currentAccount, loginLoading, useCurrentAccount }
+  return { flow, pendingId, checking, currentAccount, loginLoading, useCurrentAccount }
 }

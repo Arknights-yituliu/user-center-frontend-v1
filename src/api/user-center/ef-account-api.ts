@@ -120,6 +120,7 @@ export async function updateEfNote({ roleId, serverId }: EfIdentity, note: strin
     method: 'POST',
     url: '/user/ef-accounts/note/update',
     data: { roleId, serverId, note },
+    token: getTclToken(),
   })
   checkIdentity({ roleId, serverId }, data)
   return data.note
@@ -128,5 +129,9 @@ export async function updateEfNote({ roleId, serverId }: EfIdentity, note: strin
 export async function deleteEfProfile({ roleId, serverId }: EfIdentity) {
   requireIdentity({ roleId, serverId })
   const query = new URLSearchParams({ roleId, serverId })
-  await tclRequest<void>({ method: 'DELETE', url: '/user/ef-accounts/profiles?' + query })
+  await tclRequest<void>({
+    method: 'DELETE',
+    url: '/user/ef-accounts/profiles?' + query,
+    token: getTclToken(),
+  })
 }

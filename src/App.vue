@@ -11,13 +11,16 @@ import ClassicShell from './components/ClassicShell.vue'
 const route = useRoute()
 const { loggingOut, handleLogout } = useLogout()
 const loggedIn = ref(!!getTclToken())
+const accountMenuOpen = ref(false)
 onMounted(() => window.addEventListener('storage', syncRestoredSession))
 onUnmounted(() => window.removeEventListener('storage', syncRestoredSession))
 watch(sessionExpired, (expired) => {
   loggedIn.value = !expired && Boolean(getTclToken())
-  if (expired) accountIdentity.value = null
+  if (expired) {
+    accountMenuOpen.value = false
+    accountIdentity.value = null
+  }
 })
-const accountMenuOpen = ref(false)
 const avatarFailed = ref(false)
 const displayName = computed(() => accountIdentity.value?.nickname || '我的账号')
 const nicknameBox = ref<HTMLElement | null>(null)
@@ -88,12 +91,16 @@ const siteNavigation: NavigationItem[] = [
 
 const classicMode = computed(() => !!route.meta.classicShell)
 const isLanding = computed(() => route.name === 'LANDING')
+const loginRoute = computed(() =>
+  classicMode.value ? 'CLASSIC_LOGIN' : route.meta.console ? 'CONSOLE_LOGIN' : 'LOGIN',
+)
+const showSessionNotice = computed(() => sessionExpired.value && !route.meta.authFlow)
 
 watch(
   () => route.fullPath,
   () => {
     accountMenuOpen.value = false
-    loggedIn.value = !!getTclToken()
+    loggedIn.value = !sessionExpired.value && !!getTclToken()
     if (!loggedIn.value || activeUid !== getTclUid()) accountIdentity.value = null
     activeUid = getTclUid()
     // 首页与个人中心自行加载资料，并同步到顶栏。
@@ -101,6 +108,7 @@ watch(
       route.name &&
       !classicMode.value &&
       !isLanding.value &&
+      !route.meta.authFlow &&
       loggedIn.value &&
       !accountIdentity.value &&
       route.name !== 'ACCOUNT' &&
@@ -141,15 +149,12 @@ function closeMobileNavigation(): void {
 
 <template>
   <v-app>
-    <v-snackbar :model-value="sessionExpired" :timeout="-1" location="top" multi-line>
+    <v-snackbar :model-value="showSessionNotice" :timeout="-1" location="top" multi-line>
       登录已失效。请在新标签页登录原账号，再回到此页继续操作。未保存的内容仅保留在当前页面。
       <template #actions>
-        <a
-          :href="classicMode ? '/classic/account/login' : route.meta.console ? '/console/login' : '/login'"
-          target="_blank"
-          rel="noopener"
-          class="text-white px-3"
-        >重新登录</a>
+        <v-btn :to="{ name: loginRoute }" target="_blank" rel="noopener" color="amber-lighten-3">
+          重新登录
+        </v-btn>
       </template>
     </v-snackbar>
     <ClassicShell v-if="classicMode" />

@@ -47,7 +47,7 @@ const { width } = useDisplay()
 const mobile = computed(() => width.value <= 800)
 const navOpen = ref(false)
 const showNav = computed(() => (mobile.value ? navOpen.value : !navOpen.value))
-const session = ref(Boolean(getTclToken()))
+const session = ref(false)
 const signingOut = ref(false)
 const toggle = ref<HTMLButtonElement>()
 const closeButton = ref<HTMLButtonElement>()
@@ -62,15 +62,13 @@ const loginTo = computed(() => ({ name: 'CONSOLE_LOGIN', query: { returnTo: rout
 watch(mobile, () => {
   navOpen.value = false
 })
-watch(sessionExpired, (expired) => {
-  session.value = !expired && Boolean(getTclToken())
-})
 watch(
-  () => route.fullPath,
+  [() => route.fullPath, sessionExpired],
   () => {
-    session.value = Boolean(getTclToken())
+    session.value = !sessionExpired.value && Boolean(getTclToken())
     if (mobile.value && navOpen.value) void closeMobileNav()
   },
+  { immediate: true },
 )
 
 async function toggleNav(): Promise<void> {
@@ -184,9 +182,8 @@ async function signOut(): Promise<void> {
         ><span aria-current="page">{{ route.meta.title }}</span>
       </nav>
       <h1 class="cc-title">{{ route.meta.title }}</h1>
-      <RouterView v-slot="{ Component }"
-        ><component :is="Component" :key="`${route.path}:${session}`"
-      /></RouterView>
+      <!-- 会话过期和恢复时保留编辑，主动退出时清空当前账号的页面。 -->
+      <RouterView :key="`${route.path}:${session || sessionExpired}`" />
     </main>
   </div>
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import GameDataHeader from '../components/GameDataHeader.vue'
 import GameArchiveCard from '../components/GameArchiveCard.vue'
 import GameArchiveLogin from '../components/GameArchiveLogin.vue'
@@ -23,9 +23,10 @@ import '../assets/css/game-archives.css'
 const loggedIn = ref(Boolean(getTclToken()))
 const accounts = ref<EfAccount[]>([])
 const selected = ref<EfAccount>()
-const archiveQuery = useRoute().query
+const route = useRoute()
+const router = useRouter()
+const archiveQuery = computed(() => route.query)
 const profileDialog = ref<InstanceType<typeof EndfieldProfileDialog>>()
-const linkedArchiveDeleted = ref(false)
 const detail = ref<EfPlayerData | null>(null)
 const names = ref(new Map<string, string>())
 const loading = ref(false),
@@ -58,13 +59,17 @@ function saveNote(target: EfAccount, note: string | null) {
 
 async function afterDelete(target: EfAccount) {
   const removed = key(target)
-  if (archiveQuery.roleId === target.roleId && archiveQuery.serverId === target.serverId) {
-    linkedArchiveDeleted.value = true
-  }
   accounts.value = accounts.value.filter((a) => key(a) !== removed)
   names.value.delete(removed)
   pats.value = pats.value.filter((p) => !isEfProfilePat(p, target))
   if (selected.value && key(selected.value) === removed) selected.value = undefined
+  const query = archiveQuery.value
+  if (query.roleId === target.roleId && query.serverId === target.serverId) {
+    void router.replace({
+      query: { ...query, roleId: undefined, serverId: undefined },
+      hash: route.hash,
+    })
+  }
   await Promise.all([loadAccounts(), loadPats()])
   selected.value ??= accounts.value[0]
 }
@@ -75,13 +80,11 @@ async function loadAccounts() {
   try {
     accounts.value = await listEfAccounts()
     const current = selected.value
-    const linked = archiveQuery.roleId && !linkedArchiveDeleted.value
+    const { roleId, serverId } = archiveQuery.value
     selected.value =
       (current && accounts.value.find((a) => key(a) === key(current))) ??
-      (linked
-        ? accounts.value.find(
-            (a) => a.roleId === archiveQuery.roleId && a.serverId === archiveQuery.serverId,
-          )
+      (roleId
+        ? accounts.value.find((a) => a.roleId === roleId && a.serverId === serverId)
         : accounts.value[0])
   } catch {
     failed.value = !accounts.value.length
@@ -181,7 +184,7 @@ if (loggedIn.value) {
           >
         </div>
         <p
-          v-if="!loading && !failed && archiveQuery.roleId && !linkedArchiveDeleted && !selected"
+          v-if="!loading && !failed && archiveQuery.roleId && !selected"
           role="alert"
         >
           未找到刚导入的档案，请核对档案列表。

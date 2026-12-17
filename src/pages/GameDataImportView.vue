@@ -128,6 +128,7 @@ const maaInput = computed(() => {
   }
 })
 watch(jsonContent, () => {
+  pendingSaveAs.value = undefined
   fileError.value = ''
   jsonResult.value = undefined
 })

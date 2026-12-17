@@ -16,7 +16,7 @@ const inputContent = ref({
 })
 
 /** 登录 / 发送验证码 的加载状态 */
-const {flow, checking, currentAccount, loginLoading, useCurrentAccount} = useOAuthLogin()
+const {flow, pendingId, checking, currentAccount, loginLoading, useCurrentAccount} = useOAuthLogin()
 const sendCodeLoading = ref(false)
 
 /** 发送验证码倒计时（秒） */
@@ -94,7 +94,7 @@ async function toLogin() {
     loginLoading.value = true
     try {
         const resp = await login({...loginParams(form), oauthTemporary: true})
-        await continueOAuth(flow, resp.data.token, true, router)
+        await continueOAuth(flow, resp.data?.token, true, router)
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
     } finally {
@@ -125,7 +125,7 @@ async function toLogin() {
       <!-- 标题区 -->
       <div class="login-header">
         <div class="login-title">酸橙云账号登录</div>
-        <div class="login-sub">第三方授权登录，使用统一用户中心（UserCenter）账号</div>
+        <div class="login-sub">{{ pendingId ? '请使用发起授权的账号登录' : '请选择本次授权使用的酸橙云账号' }}</div>
       </div>
 
       <v-card-text v-if="!flow" role="alert">
@@ -227,7 +227,7 @@ async function toLogin() {
 
           <div class="flex justify-center">
             <v-btn text="忘记密码？" variant="text" color="primary" @click="toRetrieve()"></v-btn>
-            <v-btn text="没有账号，去注册" color="primary" variant="text" @click="toRegister()"></v-btn>
+            <v-btn v-if="!pendingId" text="没有账号，去注册" color="primary" variant="text" @click="toRegister()"></v-btn>
           </div>
 
           <v-card title="关于这次登录" color="primary" variant="tonal" class="m-12-4 account-note">

@@ -32,7 +32,7 @@ export const consoleRoute: RouteRecordRaw = {
       path: 'user/retrieve',
       component: authPage,
       props: { mode: 'reset' },
-      meta: { title: '重置密码' },
+      meta: { title: '重置密码', authFlow: true },
     },
     {
       path: 'user/oauth-grants',
@@ -88,13 +88,13 @@ export const consoleRoute: RouteRecordRaw = {
       name: 'CONSOLE_LOGIN',
       component: authPage,
       props: { mode: 'login' },
-      meta: { title: '登录' },
+      meta: { title: '登录', authFlow: true },
     },
     {
       path: 'account/register',
       component: authPage,
       props: { mode: 'register' },
-      meta: { title: '注册账号' },
+      meta: { title: '注册账号', authFlow: true },
     },
     {
       path: ':unmatched(.*)*',

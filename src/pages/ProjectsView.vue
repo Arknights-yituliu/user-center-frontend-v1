@@ -413,11 +413,13 @@ async function confirmAction() {
     }
     createMessage({ text: `Token 已${action}`, type: 'success' })
   } catch (error) {
+    visibleTokenId.value = null
     if (action === '重置') {
-      visibleTokenId.value = null
       notice.value = (error as { code?: number })?.code === 90019
         ? '原 Token 已失效或不可重置，请核对列表。'
         : '未能确认重置结果，请先核对 Token 列表，避免重复操作。'
+    } else {
+      notice.value = '无法确认 Token 是否已撤销，请核对列表。'
     }
     await loadPats()
   } finally {

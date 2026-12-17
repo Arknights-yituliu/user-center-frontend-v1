@@ -171,7 +171,7 @@ async function afterEfDelete(target: EfAccount) {
 function archiveLabel(archive: Archive): string {
   return archive.game === 'arknights'
     ? `${akLabel(archive.data)} · ${archive.data.channelName || archive.data.source}`
-    : `${archive.data.nickName || '终末地角色'} · ${archive.data.roleId} · 服务器 ${archive.data.serverId}`
+    : `${archive.data.note || archive.data.nickName || '终末地角色'} · ${archive.data.roleId} · 服务器 ${archive.data.serverId}`
 }
 
 function addArchive(): void {

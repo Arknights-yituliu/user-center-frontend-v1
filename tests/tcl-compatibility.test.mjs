@@ -20,6 +20,7 @@ function setupRequest(respond = () => null, status = () => 200, msg = 'ok') {
     calls.push(config)
     return { data: { code: status(config), msg, data: respond(config) } }
   }
+  axios.isAxiosError = (error) => error?.isAxiosError === true
   const imports = {
     vue: { ref },
     axios,
@@ -114,7 +115,7 @@ const redirect =
   '&uc_ticket=old&uc_ticket=older&tcl_ticket=stale&unknown=unused'
 
 function setupOAuth(query = { redirect }, requiresConsent = true, status, devices = []) {
-  const { api, storage, calls } = setupRequest(({ url }) => {
+  const { api, storage, calls, messages: requestMessages } = setupRequest(({ url }) => {
     if (url === '/user/sessions') return devices
     if (url === '/user/profile') return { nickname: 'Current', uid: 42 }
     if (url === '/oauth2/ticket')
@@ -171,6 +172,7 @@ function setupOAuth(query = { redirect }, requiresConsent = true, status, device
     calls,
     destinations,
     messages,
+    requestMessages,
     user,
     oauth,
     load,
@@ -250,8 +252,14 @@ test('temporary session is not retained when consent is unnecessary', async () =
 })
 
 test('pending consent resumes internally without a ticket', async () => {
-  const { oauth, router, calls, destinations, api } = setupOAuth()
-  const flow = oauth.parseOAuthFlow({ pending_id: 'pending-1' })
+  const query = { pending_id: 'pending-1' }
+  const { oauth, router, calls, destinations, api, mount } = setupOAuth(query)
+  const { flow, currentAccount, useCurrentAccount } = oauth.useOAuthLogin()
+  await mount()
+  assert.equal(currentAccount.value, null)
+  await useCurrentAccount()
+  assert.equal(oauth.oauthLoginRoute('REGISTER', query).name, 'OAUTH_LOGIN')
+  assert.equal(oauth.oauthLoginRoute('CLASSIC_REGISTER', query).name, 'CLASSIC_OAUTH_LOGIN')
   await oauth.continueOAuth(flow, 'temporary', true, router)
   assert.equal(calls.length, 0)
   assert.equal(api.getTclTmpToken(), 'temporary')
@@ -341,6 +349,39 @@ for (const code of [80001, 80002]) {
     assert.equal(calls[1].headers.Authorization, 'Bearer restored-session')
   })
 }
+
+test('HTTP 401 expires only the matching formal session and never repeats a write', async () => {
+  const { api, calls } = setupRequest(() => {
+    throw { isAxiosError: true, response: { status: 401 } }
+  })
+  await assert.rejects(api.tclRequest({ url: '/oauth2/consent', token: 'temporary' }))
+  await assert.rejects(api.tclRequest({ url: '/user/profile', baseUrl: 'https://other.example.test' }))
+  assert.equal(api.getTclToken(), 'existing-session')
+  await assert.rejects(api.tclRequest({ method: 'POST', url: '/user/profile/update' }))
+  assert.equal(api.sessionExpired.value, true)
+  assert.equal(api.getTclToken(), '')
+  assert.equal(api.getTclTmpToken(), 'existing-oauth-session')
+  assert.equal(calls.length, 3)
+})
+
+test('an expired ticket request only signs out the session used for the ticket', async () => {
+  const { api } = setupRequest(undefined, () => 80002)
+  await assert.rejects(api.tclRequest({ url: '/oauth2/ticket', token: 'temporary' }))
+  assert.equal(api.getTclToken(), 'existing-session')
+  await assert.rejects(api.tclRequest({ url: '/oauth2/ticket', token: api.getTclToken() }))
+  assert.equal(api.sessionExpired.value, true)
+  assert.equal(api.getTclToken(), '')
+})
+
+test('expired logout is silent and preserves the temporary session', async () => {
+  const { user, api, requestMessages, calls } = setupOAuth({}, false, () => 80001)
+  await user.logoutTclSession()
+  assert.equal(api.getTclToken(), '')
+  assert.equal(api.sessionExpired.value, false)
+  assert.equal(calls.length, 1)
+  assert.equal(api.getTclTmpToken(), 'existing-oauth-session')
+  assert.equal(requestMessages.length, 0)
+})
 
 test('late failures, public endpoints and OAuth ownership errors cannot expire a formal login', async () => {
   const { api } = setupRequest(undefined, () => 80001)

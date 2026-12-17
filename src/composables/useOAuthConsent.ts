@@ -134,6 +134,7 @@ export function useOAuthConsent() {
   }
 
   function cancel(): void {
+    clearTemporary()
     if (window.history.length > 1) {
       window.history.back()
     } else {
