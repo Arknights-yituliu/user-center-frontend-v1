@@ -89,6 +89,9 @@ export async function importAkData(
   },
 ): Promise<ImportOutcome> {
   const custom = destination.source !== 'skland'
+  if (!custom && target.akUid !== destination.akUid) {
+    throw { game: 'arknights', stage: 'binding', message: '森空岛来源与目标档案 UID 不一致。' }
+  }
   const [warehouse, details] = await Promise.all([
     getWarehouseInfo(target.akUid, credential.cred, credential.token).catch((error: unknown) => {
       throw toSklandImportError(error, 'arknights', 'fetch', '森空岛干员数据读取失败')

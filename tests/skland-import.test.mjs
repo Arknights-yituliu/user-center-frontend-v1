@@ -302,7 +302,7 @@ test('Arknights uploads the selected binding profile inside playerInfo with stri
   }
 })
 
-test('Arknights reads the source UID but saves into the selected destination UID', async () => {
+test('Arknights rejects a different Skland UID before fetching or saving data', async () => {
   const { binding, importer, responses, calls } = setup({
     akSaveResponse: tclOk({ createdCount: 1, updatedCount: 0, unchangedCount: 0 }),
   })
@@ -327,13 +327,9 @@ test('Arknights reads the source UID but saves into the selected destination UID
     '/api/v1/game/cultivate/player',
     '/api/v1/game/player/info',
   ].includes(new URL(call.url).pathname))
-  assert.ok(reads.length > 0)
-  assert.ok(reads.every((call) => new URL(call.url).searchParams.get('uid') === '1001'))
-  const upload = tclCalls(calls).find((call) => call.url === '/user/ak-accounts/operators/save')
-  assert.equal(upload.config.data.playerInfo.akUid, '2002')
-  assert.equal(upload.config.data.playerInfo.channelName, 'B服')
-  assert.equal(upload.config.data.playerInfo.channelMasterId, '2')
-  assert.equal(upload.config.data.playerInfo.nickName, '目标账号')
+  assert.equal(reads.length, 0)
+  assert.equal(tclCalls(calls).length, 0)
+  assert.match(importer.results.value[0].error.message, /UID 不一致/)
 })
 
 test('Arknights imports into a third-party profile through the unified upload endpoint', async () => {

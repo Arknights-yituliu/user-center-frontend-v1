@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import AkOperatorPreview from '../components/AkOperatorPreview.vue'
 import '../assets/css/game-archives.css'
@@ -48,7 +48,19 @@ const akAccountsUnavailable = ref(false)
 const fileError = ref('')
 const isReadingJsonFile = ref(false)
 const uploadMode = ref<UploadMode | null>(null)
-const isUploading = computed(() => uploadMode.value !== null)
+const sklandRunning = ref(false)
+const isUploading = computed(() => sklandRunning.value || uploadMode.value !== null)
+onBeforeRouteLeave(() => !isUploading.value)
+onBeforeRouteUpdate(() => !isUploading.value)
+watch(isUploading, (busy, _, onCleanup) => {
+  if (!busy) return
+  const warn = (event: BeforeUnloadEvent) => {
+    event.preventDefault()
+    event.returnValue = true
+  }
+  window.addEventListener('beforeunload', warn)
+  onCleanup(() => window.removeEventListener('beforeunload', warn))
+}, { flush: 'sync' })
 const previewRevision = ref(0)
 const pendingSaveAs = ref<AkProfileCreateResultVO>()
 const jsonResult = ref<ImportOutcome>()
@@ -317,6 +329,8 @@ void loadCloudAccounts()
     >
       <SklandImportView
         v-if="activeTab === 'skland'"
+        :key="route.fullPath"
+        @running="sklandRunning = $event"
         embedded
         :ak-accounts="akAccounts"
         :ef-accounts="efAccounts"

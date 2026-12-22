@@ -23,7 +23,15 @@ function pickDefault<T extends { key: string; isDefault: boolean }>(items: T[]):
 /**
  * 绑定列表：一次 player/binding 请求按 appCode 分流给两个游戏，并完成预选
  */
-export function useSklandBinding() {
+export interface BindingEntry {
+  game: GameScope
+  akUid?: string
+  source?: string
+  roleId?: string
+  serverId?: string
+}
+
+export function useSklandBinding(entry?: BindingEntry) {
   const loading = ref(false)
   const akTargets = ref<AkTarget[]>([])
   const efTargets = ref<EfTarget[]>([])
@@ -57,8 +65,18 @@ export function useSklandBinding() {
 
       akTargets.value = parseAkTargets(payload)
       efTargets.value = parseEfTargets(payload)
-      selectedAkKey.value = pickDefault(akTargets.value)
-      selectedEfKey.value = pickDefault(efTargets.value)
+      if (entry?.game !== 'endfield') {
+        selectedAkKey.value = entry?.akUid
+          ? !entry.source || entry.source === 'skland'
+            ? akTargets.value.find(t => t.akUid === entry.akUid)?.key ?? ''
+            : ''
+          : pickDefault(akTargets.value)
+      }
+      if (entry?.game !== 'arknights') {
+        selectedEfKey.value = entry?.roleId || entry?.serverId
+          ? efTargets.value.find(t => t.roleId === entry.roleId && t.serverId === entry.serverId)?.key ?? ''
+          : pickDefault(efTargets.value)
+      }
     } catch (cause) {
       if (disposed || current !== version) return
       const info = describeSklandError(cause, '森空岛绑定账号读取失败')

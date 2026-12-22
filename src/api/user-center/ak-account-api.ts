@@ -238,10 +238,10 @@ export function createAkProfile(
 }
 
 /** 每次调用都会占用一个新位置。响应丢失时只刷新档案，不重发创建请求。 */
-export async function allocateAkProfile(refresh: () => Promise<void>): Promise<AkProfileCreateResultVO> {
+export async function allocateAkProfile(refresh: () => Promise<void>, note?: string): Promise<AkProfileCreateResultVO> {
   if (!getTclToken()) throw new Error('请先登录酸橙云账号')
   try {
-    const { data } = await createAkProfile(undefined, undefined, true)
+    const { data } = await createAkProfile(undefined, note, true)
     if (data?.subaccountUid?.trim() && data.source?.trim() && data.source !== 'skland') return data
   } catch (error) {
     const cause = error as { code?: number; msg?: string }

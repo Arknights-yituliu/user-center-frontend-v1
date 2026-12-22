@@ -106,14 +106,23 @@ function isDestinationLocked(
   column: (typeof columns.value)[number],
   destination: ImportDestination,
 ): boolean {
-  const matching = strictMatchingDestination(column)
-  return Boolean(matching && matching.key !== destination.key)
+  const source = sourceFor(column)
+  return Boolean(
+    source &&
+      destination.game === 'arknights' &&
+      destination.kind === 'existing' &&
+      destination.source === 'skland' &&
+      (source.game !== 'arknights' || source.akUid !== destination.akUid),
+  )
 }
 
 function destinationBadge(
   column: (typeof columns.value)[number],
   destination: ImportDestination,
 ): string {
+  if (destination.kind === 'new') return '新建档案'
+  if (destination.game === 'arknights' && destination.source !== 'skland') return '个人档案'
+  if (!sourceFor(column)) return ''
   if (isRecommended(column, destination)) return '推荐'
   if (isMatching(sourceFor(column), destination)) return '身份匹配'
   return '身份不同'
@@ -123,7 +132,7 @@ function destinationIsMismatched(
   column: (typeof columns.value)[number],
   destination: ImportDestination,
 ): boolean {
-  return Boolean(sourceFor(column) && !isMatching(sourceFor(column), destination))
+  return isDestinationLocked(column, destination)
 }
 </script>
 

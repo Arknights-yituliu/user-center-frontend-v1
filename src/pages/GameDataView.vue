@@ -35,6 +35,7 @@ import {
 import GameArchiveLogin from '../components/GameArchiveLogin.vue'
 import GameArchiveCard from '../components/GameArchiveCard.vue'
 import GameArchiveTokens from '../components/GameArchiveTokens.vue'
+import ManualArchiveDialog from '../components/ManualArchiveDialog.vue'
 import { formatDateTime } from '../utils/archive-time'
 import '../assets/css/game-archives.css'
 import type { AkDataSource } from '../types/skland-import'
@@ -75,6 +76,9 @@ const deleteAccountDialog = computed({
 })
 const isDeletingProfile = ref(false)
 const isCreatingProfile = ref(false)
+const creationOpen = ref(false)
+type TokenMode = 'read' | 'write'
+const creationResult = ref<{ uid: string; tokens: { mode: TokenMode; token?: string }[] }>()
 const detailsOpen = ref(false)
 const isSavingAccountNote = ref(false)
 const accountNoteDraft = ref('')
@@ -113,8 +117,6 @@ const sklandUpdate = computed(() => ({
   path: '/gamedata-import',
   query: {
     sklandGame: 'arknights', sklandAkUid: activeAkUid.value, sklandAkSource: activeSource.value,
-    sklandNickname: activeAccount.value?.nickName || undefined,
-    sklandServerName: activeAccount.value?.channelName || undefined,
   },
 }))
 const jsonUpdate = computed(() => ({
@@ -320,7 +322,7 @@ function accountChannelName(account: Pick<AkAccountVO, 'channelName'>): string {
   return account.channelName?.trim() || ''
 }
 
-async function createManualProfile(): Promise<void> {
+async function createManualProfile(note: string, modes: TokenMode[]): Promise<void> {
   if (!getTclToken()) {
     createMessage({ text: '请先登录酸橙云账号', type: 'error' })
     return
@@ -328,12 +330,31 @@ async function createManualProfile(): Promise<void> {
   if (isCreatingProfile.value) return
   isCreatingProfile.value = true
   try {
-    const created = await allocateAkProfile(loadAccounts)
+    const session = getTclToken()
+    const created = await allocateAkProfile(loadAccounts, note.trim() || undefined)
+    if (session !== getTclToken()) return
+    creationOpen.value = false
     await loadAccounts(created)
-    if (accounts.value.some(a => a.akUid === created.subaccountUid && a.source === created.source)) {
-      createMessage({ text: '游戏档案已创建', type: 'success' })
-    } else {
+    if (session !== getTclToken()) return
+    const uid = created.subaccountUid
+    if (!accountsLoaded.value || !accounts.value.some(a => a.akUid === uid && a.source === created.source)) {
       createMessage({ text: '档案已创建，请刷新列表核对。', type: 'warning' })
+      return
+    }
+    if (!modes.length) {
+      createMessage({ text: '游戏档案已创建', type: 'success' })
+      return
+    }
+    // 签发响应丢失时只核对列表，不重发建档或签发请求。
+    await Promise.allSettled(modes.map(mode => issueArchiveToken(mode, uid, created.source)))
+    await loadPats()
+    if (session !== getTclToken()) return
+    creationResult.value = {
+      uid,
+      tokens: modes.map(mode => ({
+        mode,
+        token: findActiveGameDataToken(gameDataTokenScopes[mode], uid, created.source)?.token,
+      })),
     }
   } catch (error) {
     createMessage({ text: error instanceof Error ? error.message : '创建档案失败', type: 'error' })
@@ -415,16 +436,20 @@ function cancelManualEditing(): void {
  * PAT 在签发时就绑定了游戏账号（`payload.game_uid`），只读取绑定到当前账号的令牌；
  * 无法匹配账号的旧 Token 不再作为兼容数据展示。
  */
-function findActiveGameDataToken(scopeCode: string): PatVO | undefined {
+function findActiveGameDataToken(scopeCode: string, uid = activeAkUid.value, source = activeSource.value): PatVO | undefined {
   return pats.value.find(record => record.expiresInSeconds > 0 && matchesGamePat(record, scopeCode, {
-    game_uid: activeAkUid.value, source: activeSource.value,
+    game_uid: uid, source,
   }))
 }
 
-function gameDataTokenName(scope: 'read' | 'write'): string {
+function issueArchiveToken(scope: TokenMode, uid: string, source: string) {
   const label = scope === 'read' ? '读token' : '写token'
-  const name = `明日方舟-${activeAkUid.value}-${label}`
-  return name.length > 50 ? name.slice(0, 50) : name
+  return issuePat({
+    expiresIn: gameDataTokenExpiry,
+    name: `明日方舟-${uid}-${label}`.slice(0, 50),
+    scope: gameDataTokenScopes[scope],
+    payload: { game_uid: uid, game_name: '明日方舟', source },
+  })
 }
 
 async function generateGameDataToken(scope: 'read' | 'write'): Promise<void> {
@@ -432,16 +457,7 @@ async function generateGameDataToken(scope: 'read' | 'write'): Promise<void> {
   if (findActiveGameDataToken(gameDataTokenScopes[scope])) return
   generatingGameDataToken.value = scope
   try {
-    await issuePat({
-      expiresIn: gameDataTokenExpiry,
-      name: gameDataTokenName(scope),
-      scope: gameDataTokenScopes[scope],
-      payload: {
-        game_uid: activeAkUid.value,
-        game_name: '明日方舟',
-        source: activeSource.value,
-      },
-    })
+    await issueArchiveToken(scope, activeAkUid.value, activeSource.value)
     await loadPats()
   } finally {
     generatingGameDataToken.value = null
@@ -649,13 +665,13 @@ if (loggedIn) {
         <button class="operator-import-button" type="button" @click="loadAccounts()">重试</button>
       </div>
       <div v-else-if="!accounts.length" class="operator-first-import">
-        <RouterLink class="operator-import-button" to="/gamedata-import">
+        <RouterLink class="operator-import-button" to="/gamedata-import?sklandGame=arknights">
           <img :src="sklandIcon" alt="" width="18" height="18" />森空岛导入
         </RouterLink>
         <RouterLink class="operator-import-button" to="/gamedata-import?tab=json">
           <v-icon icon="mdi-code-braces" size="18" />JSON 导入
         </RouterLink>
-        <button class="operator-import-button" type="button" :disabled="isCreatingProfile" @click="createManualProfile">
+        <button class="operator-import-button" type="button" :disabled="isCreatingProfile" @click="creationOpen = true">
           <v-icon icon="mdi-plus" size="18" />{{ isCreatingProfile ? '创建中…' : '手动创建档案' }}
         </button>
       </div>
@@ -689,7 +705,7 @@ if (loggedIn) {
               <RouterLink
                 class="operator-account-import-option"
                 role="menuitem"
-                to="/gamedata-import"
+                to="/gamedata-import?sklandGame=arknights"
               >
                 通过森空岛导入
               </RouterLink>
@@ -705,7 +721,7 @@ if (loggedIn) {
                 type="button"
                 role="menuitem"
                 :disabled="isSavingManual || isLoadingOperators || isCreatingProfile"
-                @click="createManualProfile"
+                @click="creationOpen = true"
               >
                 手动创建游戏档案
               </button>
@@ -764,6 +780,11 @@ if (loggedIn) {
       </div>
     </section>
 
+    <ManualArchiveDialog
+      v-if="creationOpen || creationResult || isCreatingProfile"
+      :busy="isCreatingProfile" :result="creationResult" :note-limit="ACCOUNT_NOTE_MAX_LENGTH"
+      @submit="createManualProfile" @close="creationOpen = false; creationResult = undefined"
+    />
     <v-dialog v-model="detailsOpen" :persistent="isSavingAccountNote" max-width="440">
       <v-card v-if="activeAccount" rounded="4">
         <v-card-title>编辑档案备注</v-card-title>
