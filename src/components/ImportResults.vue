@@ -6,10 +6,10 @@ import {
   type GameDataImportTarget,
   type ImportOutcome,
 } from '../types/skland-import'
+import { createMessage } from '../utils/message'
 
 const props = defineProps<{ results: ImportOutcome[] }>()
 defineEmits<{ restart: [] }>()
-const pendingGame = ref('')
 const succeeded = computed(() => props.results.filter((item) => item.ok).length)
 const title = computed(() => {
   if (props.results.some((item) => item.unconfirmed)) return '导入结果待确认'
@@ -21,6 +21,10 @@ function archiveLink(target: GameDataImportTarget) {
   return target.game === 'arknights'
     ? { path: '/gamedata/arknights', query: { akUid: target.akUid, source: target.source } }
     : { path: '/gamedata/endfield', query: { roleId: target.roleId, serverId: target.serverId } }
+}
+
+function showTokenDevelopment(): void {
+  createMessage({ text: 'Token 管理功能开发中，请前往 Token/授权管理。', type: 'info', duration: 2000 })
 }
 </script>
 
@@ -72,14 +76,11 @@ function archiveLink(target: GameDataImportTarget) {
             class="text-none"
             variant="text"
             prepend-icon="mdi-key-outline"
-            @click="pendingGame = item.game"
+            @click="showTokenDevelopment"
             >{{ mode }} Token</v-btn
           >
         </template>
       </div>
-      <p v-if="item.ok && pendingGame === item.game" role="status">
-        功能开发中，请前往游戏档案管理 Token。
-      </p>
     </article>
   </section>
 </template>
