@@ -145,25 +145,29 @@ async function toLogin() {
         <v-tabs-window v-model="inputContent.accountType">
           <!-- 密码登录 -->
           <v-tabs-window-item value="password">
-            <div class="m-0-4">账号（邮箱或用户名）</div>
+            <label class="m-0-4" for="login-account">账号（邮箱或用户名）</label>
             <v-text-field
                 density="compact"
+                id="login-account"
                 v-model="inputContent.account"
                 placeholder="绑定邮箱或用户名"
+                autocomplete="username"
                 color="primary"
                 variant="outlined"
                 class="m-4"
                 @keyup.enter="toLogin"
             ></v-text-field>
 
-            <div class="m-0-4">密码</div>
+            <label class="m-0-4" for="login-password">密码</label>
             <v-text-field
                 density="compact"
+                id="login-password"
                 color="primary"
                 v-model="inputContent.password"
                 variant="outlined"
                 type="password"
                 placeholder="请输入登录密码"
+                autocomplete="current-password"
                 hide-details="auto"
                 class="m-4"
                 @keyup.enter="toLogin"
@@ -172,25 +176,30 @@ async function toLogin() {
 
           <!-- 邮箱验证码登录 -->
           <v-tabs-window-item value="email">
-            <div class="m-0-4">邮箱</div>
+            <label class="m-0-4" for="login-email">邮箱</label>
             <v-text-field
                 v-model="inputContent.email"
+                id="login-email"
                 color="primary"
                 density="compact"
                 variant="outlined"
                 placeholder="请输入邮箱"
+                autocomplete="email"
                 class="m-4"
                 @keyup.enter="toLogin"
             ></v-text-field>
 
-            <div class="m-0-4">验证码</div>
+            <label class="m-0-4" for="login-code">验证码</label>
             <!-- 6 位验证码分格输入，输完自动触发登录（不设 color，避免 OTP 格子背景被染成主色） -->
             <v-otp-input
                 v-model="inputContent.verificationCode"
+                id="login-code"
+                aria-label="验证码"
                 length="6"
                 type="number"
                 density="compact"
                 variant="outlined"
+                autocomplete="one-time-code"
                 class="m-4"
                 @finish="toLogin"
             ></v-otp-input>
@@ -228,7 +237,7 @@ async function toLogin() {
         <v-card title="第一次来？" color="primary" variant="tonal" class="m-12-4 account-note">
           <v-card-text>
             <p>
-              这是用于一图流相关服务的账号，不是鹰角网络通行证或明日方舟游戏账号。还没有账号的话，可以直接注册一个。
+              这是酸橙云账号，不是鹰角网络通行证或明日方舟游戏账号。还没有账号的话，可以直接注册一个。
             </p>
             <p>
               如果你已经绑定邮箱，也可以直接使用邮箱作为账号登录。

@@ -159,12 +159,12 @@ async function toRegister() {
     <section class="auth-intro">
       <div class="auth-intro-top">
         <img src="/logo.svg" alt="" width="40" height="40" />
-        <span>一图流 / ACCOUNT</span>
+        <span>酸橙云 / ACCOUNT</span>
       </div>
       <div class="auth-intro-copy">
         <p class="auth-kicker">START HERE</p>
         <h1>你的数据，<br /><em>值得被带走。</em></h1>
-        <p>创建一个酸橙云账号，在不同的一图流服务之间保持自己的资料和使用体验。</p>
+        <p>创建一个酸橙云账号，在支持酸橙云的工具之间保持自己的资料和使用体验。</p>
       </div>
       <div class="auth-intro-foot">
         <span>02</span>
@@ -178,63 +178,74 @@ async function toRegister() {
         <div class="login-eyebrow">酸橙云账号中心</div>
         <div class="login-title">创建酸橙云账号</div>
         <div v-if="flow" class="login-sub">注册后继续第三方授权，不会更改本站登录账号。</div>
-        <div v-else class="login-sub">注册后可以在支持的一图流服务中使用同一个账号</div>
+        <div v-else class="login-sub">注册后可以在支持酸橙云的工具中使用同一个账号</div>
         <v-btn text="已有账号，去登录" variant="text" color="primary" @click="toLogin()"></v-btn>
       </div>
 
       <v-card-text>
-        <div class="m-0-4">用户名</div>
+        <label class="m-0-4" for="register-username">用户名</label>
         <v-text-field
             density="compact"
+            id="register-username"
             v-model="inputContent.userName"
             placeholder="3-20 位，仅字母、数字、下划线"
+            autocomplete="username"
             color="primary"
             variant="outlined"
             class="m-4"
         ></v-text-field>
 
-        <div class="m-0-4">登录密码</div>
+        <label class="m-0-4" for="register-password">登录密码</label>
         <v-text-field
             density="compact"
+            id="register-password"
             color="primary"
             v-model="inputContent.password"
             variant="outlined"
             type="password"
             placeholder="6-32 位，仅数字、字母、@、下划线"
+            autocomplete="new-password"
             hide-details="auto"
             class="m-4"
         ></v-text-field>
 
-        <div class="m-0-4">确认密码</div>
+        <label class="m-0-4" for="register-confirm-password">确认密码</label>
         <v-text-field
             density="compact"
+            id="register-confirm-password"
             color="primary"
             v-model="inputContent.confirmPassword"
             variant="outlined"
             type="password"
             placeholder="再次输入密码"
+            autocomplete="new-password"
             hide-details="auto"
             class="m-4"
         ></v-text-field>
 
-        <div class="m-0-4">邮箱</div>
+        <label class="m-0-4" for="register-email">邮箱</label>
         <v-text-field
             density="compact"
+            id="register-email"
             color="primary"
             v-model="inputContent.email"
             variant="outlined"
             placeholder="用于验证身份与找回密码"
+            autocomplete="email"
             class="m-4"
         ></v-text-field>
 
-        <div class="m-0-4">邮箱验证码</div>
+        <label class="m-0-4" for="register-code">邮箱验证码</label>
         <!-- 6 位验证码分格输入（不设 color，避免 OTP 格子背景被染成主色） -->
         <v-otp-input
             v-model="inputContent.verificationCode"
+            id="register-code"
+            aria-label="邮箱验证码"
             length="6"
             type="number"
             density="compact"
             variant="outlined"
+            autocomplete="one-time-code"
             class="m-4"
         ></v-otp-input>
 
@@ -249,9 +260,10 @@ async function toRegister() {
           >{{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '获取验证码' }}</v-btn>
         </div>
 
-        <div class="m-0-4">昵称（选填）</div>
+        <label class="m-0-4" for="register-nickname">昵称（选填）</label>
         <v-text-field
             density="compact"
+            id="register-nickname"
             color="primary"
             v-model="inputContent.nickname"
             variant="outlined"
@@ -274,7 +286,7 @@ async function toRegister() {
         <v-card title="注册前了解一下" color="primary" variant="tonal" class="m-12-4 account-note">
           <v-card-text>
             <p>
-              这是用于一图流相关服务的账号，不是鹰角网络通行证或明日方舟游戏账号。
+              这是酸橙云账号，不是鹰角网络通行证或明日方舟游戏账号。
             </p>
             <p>
               注册需填写用户名、邮箱与邮箱验证码；邮箱可用于找回密码和邮箱登录。

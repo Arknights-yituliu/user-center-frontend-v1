@@ -121,7 +121,7 @@ function backToLogin() {
       <div class="tool-header">
         <p class="eyebrow">ACCOUNT RECOVERY</p>
         <div class="tool-title">找回密码</div>
-        <div class="tool-sub">通过绑定邮箱验证码重置密码。整个过程不会影响其他账号。</div>
+        <div class="tool-sub">通过绑定邮箱验证码重置密码。重置后会退出该账号的其他登录会话。</div>
       </div>
 
       <v-card-text>
@@ -147,24 +147,29 @@ function backToLogin() {
           <v-stepper-window>
             <!-- 第一步：账号验证 -->
             <v-stepper-window-item value="sendCode">
-              <div class="m-0-4">账号（邮箱或用户名）</div>
+              <label class="m-0-4" for="retrieve-account">账号（邮箱或用户名）</label>
               <v-text-field
                   v-model="inputContent.account"
+                  id="retrieve-account"
                   color="primary"
                   density="compact"
                   variant="outlined"
                   placeholder="请输入注册时的邮箱或用户名"
+                  autocomplete="username"
                   class="m-4"
               ></v-text-field>
 
-              <div class="m-0-4">邮箱验证码</div>
+              <label class="m-0-4" for="retrieve-code">邮箱验证码</label>
               <!-- 6 位验证码分格输入（不设 color，避免 OTP 格子背景被染成主色） -->
               <v-otp-input
                   v-model="inputContent.code"
+                  id="retrieve-code"
+                  aria-label="邮箱验证码"
                   length="6"
                   type="number"
                   density="compact"
                   variant="outlined"
+                  autocomplete="one-time-code"
                   class="m-4"
               ></v-otp-input>
 
@@ -196,26 +201,30 @@ function backToLogin() {
             <v-stepper-window-item value="resetPassword">
               <v-btn variant="text" prepend-icon="mdi-arrow-left" :disabled="resetLoading"
                   @click="currentStepper = 'sendCode'">返回账号验证</v-btn>
-              <div class="m-0-4">新密码</div>
+              <label class="m-0-4" for="retrieve-password">新密码</label>
               <v-text-field
                   density="compact"
                   color="primary"
                   v-model="inputContent.password"
+                  id="retrieve-password"
                   variant="outlined"
                   type="password"
                   placeholder="6-32 位，仅数字、字母、@、下划线"
+                  autocomplete="new-password"
                   hide-details="auto"
                   class="m-4"
               ></v-text-field>
 
-              <div class="m-0-4">确认新密码</div>
+              <label class="m-0-4" for="retrieve-confirm-password">确认新密码</label>
               <v-text-field
                   density="compact"
                   color="primary"
                   v-model="inputContent.confirmPassword"
+                  id="retrieve-confirm-password"
                   variant="outlined"
                   type="password"
                   placeholder="再次输入新密码"
+                  autocomplete="new-password"
                   hide-details="auto"
                   class="m-4"
               ></v-text-field>
