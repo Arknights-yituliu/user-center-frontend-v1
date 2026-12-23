@@ -8,6 +8,7 @@ import {
 import { createMessage } from '../../utils/message'
 
 const pageLoading = ref(false)
+const loadFailed = ref(false)
 const groups = ref<OAuthGrantGroup[]>([])
 
 const revokeDialog = ref(false)
@@ -24,9 +25,11 @@ async function loadGrants(): Promise<void> {
   pageLoading.value = true
   try {
     const response = await listOAuthGrants()
-    groups.value = response.data || []
+    if (!Array.isArray(response.data)) throw new Error('授权列表格式错误')
+    groups.value = response.data
+    loadFailed.value = false
   } catch {
-    // 请求层统一处理登录失效，保留已加载的内容。
+    loadFailed.value = true
   } finally {
     pageLoading.value = false
   }
@@ -40,7 +43,7 @@ function openRevokeDialog(group: OAuthGrantGroup): void {
 
 /** 提交撤销：按应用整体撤销，作废其名下全部令牌 */
 async function submitRevoke(): Promise<void> {
-  if (!revokeTarget.value) {
+  if (!revokeTarget.value || revokeLoading.value) {
     return
   }
   revokeLoading.value = true
@@ -101,6 +104,10 @@ function splitScopes(scope: string): string[] {
       <v-progress-circular indeterminate color="primary"></v-progress-circular>
     </div>
 
+    <v-alert v-else-if="loadFailed" type="warning" variant="tonal" role="alert">
+      已授权应用加载失败
+      <v-btn variant="text" prepend-icon="mdi-refresh" @click="loadGrants">重新加载</v-btn>
+    </v-alert>
     <v-card v-else-if="groups.length === 0" rounded="4" elevation="0" border class="empty-card">
       <div class="text-center pa-10">
         <v-icon icon="mdi-shield-lock-outline" size="48" color="grey-lighten-1"></v-icon>
@@ -169,7 +176,7 @@ function splitScopes(scope: string): string[] {
       </v-card>
     </div>
 
-    <v-dialog v-model="revokeDialog" max-width="480">
+    <v-dialog v-model="revokeDialog" :persistent="revokeLoading" max-width="480">
       <v-card rounded="4">
         <v-card-title class="text-error">撤销应用授权</v-card-title>
         <v-card-text>
@@ -185,7 +192,7 @@ function splitScopes(scope: string): string[] {
         </v-card-text>
         <v-card-actions>
           <v-spacer></v-spacer>
-          <v-btn variant="text" @click="revokeDialog = false">取消</v-btn>
+          <v-btn variant="text" :disabled="revokeLoading" @click="revokeDialog = false">取消</v-btn>
           <v-btn
             color="error"
             prepend-icon="mdi-link-off"

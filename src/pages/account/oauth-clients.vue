@@ -46,6 +46,7 @@ interface CredentialResult {
 
 const router = useRouter()
 const pageLoading = ref(false)
+const loadFailed = ref(false)
 const clients = ref<OAuthClientVO[]>([])
 const scopeOptions = ref<OAuthScopeVO[]>([])
 const scopesLoading = ref(false)
@@ -287,9 +288,11 @@ async function loadClients(): Promise<void> {
   pageLoading.value = true
   try {
     const response = await listOAuthClients()
-    clients.value = response.data || []
+    if (!Array.isArray(response.data)) throw new Error('客户端列表格式错误')
+    clients.value = response.data
+    loadFailed.value = false
   } catch {
-    // 请求层统一处理登录失效，保留已加载的内容。
+    loadFailed.value = true
   } finally {
     pageLoading.value = false
   }
@@ -514,6 +517,10 @@ function openIntegrationGuide(client: OAuthClientVO): void {
       <v-progress-circular indeterminate color="primary"></v-progress-circular>
     </div>
 
+    <v-alert v-else-if="loadFailed" type="warning" variant="tonal" role="alert">
+      OAuth 客户端加载失败
+      <v-btn variant="text" prepend-icon="mdi-refresh" @click="loadClients">重新加载</v-btn>
+    </v-alert>
     <v-card v-else-if="clients.length === 0" rounded="4" elevation="0" border class="empty-card">
       <div class="text-center pa-10">
         <v-icon icon="mdi-api" size="48" color="grey-lighten-1"></v-icon>
@@ -1048,7 +1055,7 @@ function openIntegrationGuide(client: OAuthClientVO): void {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="rotateDialog" max-width="460">
+    <v-dialog v-model="rotateDialog" :persistent="rotateLoading" max-width="460">
       <v-card rounded="4">
         <v-card-title>轮换客户端密钥</v-card-title>
         <v-card-text>
@@ -1059,7 +1066,7 @@ function openIntegrationGuide(client: OAuthClientVO): void {
         </v-card-text>
         <v-card-actions>
           <v-spacer></v-spacer>
-          <v-btn variant="text" @click="rotateDialog = false">取消</v-btn>
+          <v-btn variant="text" :disabled="rotateLoading" @click="rotateDialog = false">取消</v-btn>
           <v-btn
             color="warning"
             prepend-icon="mdi-key-change"
@@ -1072,7 +1079,7 @@ function openIntegrationGuide(client: OAuthClientVO): void {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="deleteDialog" max-width="480">
+    <v-dialog v-model="deleteDialog" :persistent="deleteLoading" max-width="480">
       <v-card rounded="4">
         <v-card-title class="text-error">删除客户端</v-card-title>
         <v-card-text>
@@ -1087,7 +1094,7 @@ function openIntegrationGuide(client: OAuthClientVO): void {
         </v-card-text>
         <v-card-actions>
           <v-spacer></v-spacer>
-          <v-btn variant="text" @click="deleteDialog = false">取消</v-btn>
+          <v-btn variant="text" :disabled="deleteLoading" @click="deleteDialog = false">取消</v-btn>
           <v-btn
             color="error"
             prepend-icon="mdi-delete-outline"

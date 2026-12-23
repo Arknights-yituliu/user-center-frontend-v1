@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, type Component } from 'vue'
+import { computed, defineAsyncComponent, ref, watchPostEffect, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import OAuthUpdateNotice from '../components/OAuthUpdateNotice.vue'
@@ -63,6 +63,16 @@ const activeTab = computed<DeveloperTabId>(() => {
 const activeTabInfo = computed(
   () => developerTabs.find((tab) => tab.id === activeTab.value) || developerTabs[0]!,
 )
+const tabs = ref<HTMLElement>()
+watchPostEffect(() => {
+  const tab = tabs.value?.querySelector<HTMLElement>(`#developer-tab-${activeTab.value}`)
+  if (!tab || !tabs.value) return
+  const container = tabs.value.getBoundingClientRect()
+  const item = tab.getBoundingClientRect()
+  if (item.left < container.left || item.right > container.right) {
+    tabs.value.scrollLeft += item.left - container.left - (container.width - item.width) / 2
+  }
+})
 
 function selectTab(value: unknown): void {
   if (!isDeveloperTabId(value) || value === activeTab.value) {
@@ -105,7 +115,7 @@ function selectTab(value: unknown): void {
         class="text-none"
       >Token 读取测试</v-btn>
     </div>
-    <div class="developer-tabs-wrap">
+    <div ref="tabs" class="developer-tabs-wrap">
       <nav class="developer-tabs" role="tablist" aria-label="开发者中心功能">
         <button
           v-for="(tab, index) in developerTabs"
@@ -144,7 +154,11 @@ function selectTab(value: unknown): void {
       :aria-labelledby="`developer-tab-${activeTab}`"
       aria-live="polite"
     >
-      <component :is="tabComponents[activeTab]" :key="activeTab" />
+      <KeepAlive :max="3">
+        <component v-if="activeTab === 'web' || activeTab === 'server' || activeTab === 'config'"
+          :is="tabComponents[activeTab]" :key="`${activeTab}:${route.query.clientId ?? ''}`" />
+      </KeepAlive>
+      <component v-if="activeTab === 'clients' || activeTab === 'updates'" :is="tabComponents[activeTab]" />
     </section>
   </div>
 </template>

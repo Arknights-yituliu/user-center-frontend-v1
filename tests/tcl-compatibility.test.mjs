@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
-import { ref } from 'vue'
+import { ref, watch, effectScope, onScopeDispose } from 'vue'
 import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
 
@@ -129,6 +129,8 @@ function setupOAuth(query = { redirect }, requiresConsent = true, status, device
   const imports = {
     vue: {
       ref,
+      watch,
+      onScopeDispose: fn => onScopeDispose(fn, true),
       onMounted: (fn) => {
         mounted = fn
       },
@@ -151,6 +153,8 @@ function setupOAuth(query = { redirect }, requiresConsent = true, status, device
     vm.runInNewContext(compiled, {
       exports,
       URL,
+      setTimeout,
+      clearTimeout,
       defineOptions() {},
       require: (name) => {
         if (name.endsWith('.scss')) return {}
@@ -166,6 +170,7 @@ function setupOAuth(query = { redirect }, requiresConsent = true, status, device
   imports['../../api/user-center/user-api'] = user
   const oauth = load('composables/useOAuthLogin.ts')
   imports['../../composables/useOAuthLogin'] = oauth
+  imports['../../composables/useCodeCountdown'] = load('composables/useCodeCountdown.ts')
   return {
     api,
     storage,
@@ -266,6 +271,31 @@ test('pending consent resumes internally without a ticket', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(destinations)), [
     { name: 'OAUTH_CONSENT', query: { pending_id: 'pending-1' } },
   ])
+})
+
+test('recovery validates the account and six digits, and associates cooldown with the recipient', () => {
+  const { load } = setupOAuth()
+  const scope = effectScope()
+  try {
+    const page = scope.run(() => load('pages/account/retrieve.vue',
+      '\nexport {inputContent,currentStepper,nextStep,sent,codeCountdown}'))
+    const form = page.inputContent.value
+    page.nextStep()
+    assert.equal(page.currentStepper.value, 'sendCode')
+    form.account = 'first'
+    page.sent('first')
+    form.code = '12345'
+    page.nextStep()
+    assert.equal(page.currentStepper.value, 'sendCode')
+    form.account = 'second'
+    assert.equal(form.code, '')
+    assert.equal(page.codeCountdown.value, 0)
+    form.account = 'first'
+    assert.ok(page.codeCountdown.value > 0)
+    form.code = '012345'
+    page.nextStep()
+    assert.equal(page.currentStepper.value, 'resetPassword')
+  } finally { scope.stop() }
 })
 
 for (const folder of ['pages', 'classic-pages']) {

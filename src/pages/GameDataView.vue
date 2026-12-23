@@ -458,8 +458,10 @@ async function generateGameDataToken(scope: 'read' | 'write'): Promise<void> {
   generatingGameDataToken.value = scope
   try {
     await issueArchiveToken(scope, activeAkUid.value, activeSource.value)
-    await loadPats()
+  } catch {
+    // 请求层已提示；响应丢失时也要核对签发结果。
   } finally {
+    await loadPats()
     generatingGameDataToken.value = null
   }
 }

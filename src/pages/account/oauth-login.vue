@@ -1,4 +1,5 @@
 <script setup>
+import { useCodeCountdown } from '../../composables/useCodeCountdown'
 import {ref} from "vue";
 import '../../assets/css/account/login.v2.scss'
 import {createMessage} from "../../utils/message";
@@ -18,9 +19,13 @@ const inputContent = ref({
 /** 登录 / 发送验证码 的加载状态 */
 const {flow, pendingId, checking, currentAccount, loginLoading, useCurrentAccount} = useOAuthLogin()
 const sendCodeLoading = ref(false)
+const switching = ref(false)
 
 /** 发送验证码倒计时（秒） */
-const codeCountdown = ref(0)
+const {codeCountdown, sent} = useCodeCountdown(
+    () => inputContent.value.email,
+    () => { inputContent.value.verificationCode = '' },
+)
 
 const router = useRouter()
 
@@ -47,7 +52,8 @@ function checkField(value, label) {
  * 发送登录邮箱验证码（TCL POST /auth/send-code，usage=login），成功后 60s 倒计时
  */
 async function sendVerificationCode() {
-    const email = inputContent.value.email
+    if (sendCodeLoading.value || codeCountdown.value) return
+    const email = inputContent.value.email.trim()
     if (!checkField(email, "邮箱")) {
         return
     }
@@ -59,14 +65,7 @@ async function sendVerificationCode() {
     try {
         await sendEmailCode(email, "login")
         createMessage({text: "验证码发送成功", type: "success"})
-        // 发送成功后开始 60s 倒计时
-        codeCountdown.value = 60
-        const timer = setInterval(() => {
-            codeCountdown.value--
-            if (codeCountdown.value <= 0) {
-                clearInterval(timer)
-            }
-        }, 1000)
+        sent(email)
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
     } finally {
@@ -75,7 +74,7 @@ async function sendVerificationCode() {
 }
 
 async function toLogin() {
-    if (!flow || loginLoading.value || checking.value || currentAccount.value) return
+    if (!flow || loginLoading.value || checking.value || (currentAccount.value && !switching.value)) return
     const form = inputContent.value
     if (form.accountType === 'password') {
         if (!checkField(form.account, "账号") || !checkField(form.password, "密码")) {
@@ -132,14 +131,15 @@ async function toLogin() {
         授权链接无效，请返回第三方应用重新发起授权。
       </v-card-text>
       <v-card-text v-else-if="checking" role="status">正在核对当前账号…</v-card-text>
-      <v-card-text v-else-if="currentAccount">
+      <v-card-text v-else-if="currentAccount && !switching">
         <div class="text-body-2 mb-2">当前登录账号</div>
         <strong class="text-break">{{ currentAccount.nickname || '酸橙云用户' }}</strong>
         <div class="mb-6">UID {{ currentAccount.uid }}</div>
         <v-btn block color="primary" :loading="loginLoading" @click="useCurrentAccount">使用当前账号继续</v-btn>
-        <v-btn block variant="text" class="mt-2" :disabled="loginLoading" @click="currentAccount = null">切换账号</v-btn>
+        <v-btn block variant="text" class="mt-2" :disabled="loginLoading" @click="switching = true">切换账号</v-btn>
       </v-card-text>
       <template v-else>
+        <v-btn v-if="currentAccount" variant="text" prepend-icon="mdi-arrow-left" :disabled="loginLoading" @click="switching = false">返回当前账号</v-btn>
         <p class="mx-6 mb-4 text-body-2">本次登录仅用于授权，不会更改本站登录账号。</p>
         <v-tabs v-model="inputContent.accountType" bg-color="primary" grow>
           <v-tab value="password">密码登录</v-tab>

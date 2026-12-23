@@ -1,4 +1,5 @@
 <script setup>
+import { useCodeCountdown } from '../../composables/useCodeCountdown'
 import {ref} from "vue";
 import {createMessage} from "../../utils/message";
 import {useRouter, useRoute} from "vue-router";
@@ -20,7 +21,10 @@ const resetLoading = ref(false)
 const sendCodeLoading = ref(false)
 
 /** 发送验证码倒计时（秒） */
-const codeCountdown = ref(0)
+const {codeCountdown, sent} = useCodeCountdown(
+    () => inputContent.value.account,
+    () => { inputContent.value.code = '' },
+)
 
 const router = useRouter()
 const route = useRoute()
@@ -48,7 +52,8 @@ function checkPassword(password) {
  * 账号不存在和未绑定邮箱统一提示账号不存在。
  */
 async function toSendCode() {
-    const account = inputContent.value.account
+    if (sendCodeLoading.value || codeCountdown.value) return
+    const account = inputContent.value.account.trim()
     if (!checkField(account, "账号")) {
         return
     }
@@ -56,14 +61,7 @@ async function toSendCode() {
     try {
         await sendResetCode(account)
         createMessage({text: "验证码已发送到该账号绑定的邮箱", type: "success"})
-        // 发送成功后开始 60s 倒计时
-        codeCountdown.value = 60
-        const timer = setInterval(() => {
-            codeCountdown.value--
-            if (codeCountdown.value <= 0) {
-                clearInterval(timer)
-            }
-        }, 1000)
+        sent(account)
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
     } finally {
@@ -74,6 +72,16 @@ async function toSendCode() {
 /**
  * 提交新密码（TCL POST /auth/reset-password），成功后踢出该账号全部会话
  */
+function nextStep() {
+    const form = inputContent.value
+    if (!checkField(form.account.trim(), '账号')) return
+    if (!/^\d{6}$/.test(form.code)) {
+        createMessage({text: '请输入 6 位邮箱验证码', type: 'warning'})
+        return
+    }
+    currentStepper.value = 'resetPassword'
+}
+
 async function toResetPassword() {
     const form = inputContent.value
     if (!checkField(form.account, "账号")) {
@@ -91,7 +99,7 @@ async function toResetPassword() {
     }
     resetLoading.value = true
     try {
-        await resetPassword(form.account, form.code, form.password)
+        await resetPassword(form.account.trim(), form.code, form.password)
         currentStepper.value = "resetSuccessful"
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
@@ -178,13 +186,16 @@ function backToLogin() {
                     text="下一步"
                     size="large"
                     class="step-btn"
-                    @click="currentStepper = 'resetPassword'"
+                    :disabled="sendCodeLoading"
+                    @click="nextStep"
                 ></v-btn>
               </div>
             </v-stepper-window-item>
 
             <!-- 第二步：设置新密码 -->
             <v-stepper-window-item value="resetPassword">
+              <v-btn variant="text" prepend-icon="mdi-arrow-left" :disabled="resetLoading"
+                  @click="currentStepper = 'sendCode'">返回账号验证</v-btn>
               <div class="m-0-4">新密码</div>
               <v-text-field
                   density="compact"
@@ -344,6 +355,17 @@ function backToLogin() {
   line-height: 1.7;
 }
 
+.tool-panel :deep(.v-stepper-header) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.tool-panel :deep(.v-stepper-header .v-divider) { display: none; }
+.tool-panel :deep(.v-stepper-header .v-stepper-item) {
+  min-width: 0;
+  width: 100%;
+  padding: 14px 0;
+  font-size: 12px;
+}
 @media (max-width: 520px) {
   .tool-page {
     padding: 44px 16px 60px;

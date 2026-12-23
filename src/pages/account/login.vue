@@ -1,4 +1,5 @@
 <script setup>
+import { useCodeCountdown } from '../../composables/useCodeCountdown'
 import {ref} from "vue";
 import '../../assets/css/account/login.v2.scss'
 import {createMessage} from "../../utils/message";
@@ -21,7 +22,10 @@ const loginLoading = ref(false)
 const sendCodeLoading = ref(false)
 
 /** 发送验证码倒计时（秒） */
-const codeCountdown = ref(0)
+const {codeCountdown, sent} = useCodeCountdown(
+    () => inputContent.value.email,
+    () => { inputContent.value.verificationCode = '' },
+)
 
 const router = useRouter()
 const route = useRoute()
@@ -50,7 +54,8 @@ function checkField(value, label) {
  * 发送登录邮箱验证码（TCL POST /auth/send-code，usage=login），成功后 60s 倒计时
  */
 async function sendVerificationCode() {
-    const email = inputContent.value.email
+    if (sendCodeLoading.value || codeCountdown.value) return
+    const email = inputContent.value.email.trim()
     if (!checkField(email, "邮箱")) {
         return
     }
@@ -62,14 +67,7 @@ async function sendVerificationCode() {
     try {
         await sendEmailCode(email, "login")
         createMessage({text: "验证码发送成功", type: "success"})
-        // 发送成功后开始 60s 倒计时
-        codeCountdown.value = 60
-        const timer = setInterval(() => {
-            codeCountdown.value--
-            if (codeCountdown.value <= 0) {
-                clearInterval(timer)
-            }
-        }, 1000)
+        sent(email)
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
     } finally {
@@ -91,7 +89,7 @@ function handleLoginSuccess(data) {
         }, 600)
         return
     }
-    createMessage({type: 'success', text: returnTo ? '登录成功，正在返回原页面' : '登录成功，即将转跳到首页'})
+    createMessage({type: 'success', text: returnTo ? '登录成功，正在返回原页面' : '登录成功，即将跳转到首页'})
     setTimeout(() => {
         window.location.href = returnTo || '/'
     }, 1500)

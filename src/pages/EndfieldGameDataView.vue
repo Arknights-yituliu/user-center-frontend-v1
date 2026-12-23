@@ -159,10 +159,10 @@ async function generate(mode: Mode) {
       scope: `endfield-data.${mode}`,
       payload: { game_uid: account.roleId, server_id: account.serverId ?? '', game_name: '终末地' },
     })
-    await loadPats()
   } catch {
-    // 请求层已提示，保留当前档案。
+    // 请求层已提示；响应丢失时也要核对签发结果。
   } finally {
+    await loadPats()
     generating.value = null
   }
 }

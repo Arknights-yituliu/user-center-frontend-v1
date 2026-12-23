@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useOAuthConsent } from '../../composables/useOAuthConsent'
+import { computed } from 'vue'
 
 const {
   consentInfo,
@@ -17,6 +18,10 @@ const {
   submit,
   cancel,
 } = useOAuthConsent()
+const redirectHost = computed(() => {
+  try { return new URL(consentInfo.value?.redirectUri ?? '').host }
+  catch { return '' }
+})
 </script>
 
 <template>
@@ -54,9 +59,9 @@ const {
                 class="m-4"
             ></v-text-field>
 
-            <div class="m-0-4">授权后将允许该网站（可自行增减）</div>
+            <div class="m-0-4">申请的权限（已选 {{ selectedScopes.size }} / {{ selectableScopes.length }}）</div>
             <p v-if="defaultGrantsAll" class="mx-4 mt-2 text-caption">
-              默认授予全部权限。调整后按实际勾选授权。
+              默认勾选该应用申请的全部权限。
             </p>
             <v-list class="m-4 consent-list" density="compact" variant="outlined">
               <v-list-item
@@ -73,7 +78,7 @@ const {
                       @click.stop="toggleScope(scope.code)"
                   ></v-checkbox-btn>
                 </template>
-                <v-list-item-title>
+                <v-list-item-title class="text-wrap">
                   {{ scope.desc }}
                   <v-chip
                       v-if="grantedCodes.has(scope.code)"
@@ -87,15 +92,8 @@ const {
               </v-list-item>
             </v-list>
 
-            <div class="m-0-4">授权后跳转</div>
-            <v-text-field
-                :model-value="consentInfo.redirectUri"
-                readonly
-                variant="outlined"
-                density="compact"
-                hide-details="auto"
-                class="m-4"
-            ></v-text-field>
+            <div class="mx-4 text-break">授权后跳转至 <strong>{{ redirectHost || '应用回调地址' }}</strong></div>
+            <p class="mx-4 text-caption text-break">{{ consentInfo.redirectUri }}</p>
           </div>
 
           <!-- 拒绝 / 同意 按钮（上下排列，同意授权为主操作） -->

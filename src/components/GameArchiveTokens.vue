@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { endfieldAccessHint, type PatVO } from '../api/user-center/pat-api'
 import { copyText } from '../utils/copy-text'
-import { maskTokenMiddle } from '../utils/token-display'
-defineProps<{
+import { computed, ref, watch } from 'vue'
+import { createMessage } from '../utils/message'
+const props = defineProps<{
   endfield?: boolean
   patStatus: 'loading' | 'ready' | 'error'
   activeReadToken?: PatVO
@@ -10,17 +11,20 @@ defineProps<{
   generatingGameDataToken: 'read' | 'write' | null
 }>()
 const emit = defineEmits<{ retry: []; generate: [scope: 'read' | 'write'] }>()
-/** 与 /projects 页面保持一致，只展示 Token 首尾，复制时使用完整值。 */
-function maskedGameDataToken(record?: PatVO): string {
-  return maskTokenMiddle(record?.token || '')
-}
+const visible = ref<PatVO>()
+const rows = computed(() => [
+  { mode: 'read', label: '只读 Token', record: props.activeReadToken },
+  { mode: 'write', label: '只写 Token', record: props.activeWriteToken },
+] as const)
+watch(() => [props.activeReadToken, props.activeWriteToken], () => { visible.value = undefined })
 
 async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
   if (!record) return
   try {
     await copyText(record.token)
+    createMessage({ text: 'Token 已复制', type: 'success' })
   } catch {
-    return
+    createMessage({ text: '复制失败，请显示 Token 后手动复制。', type: 'warning' })
   }
 }
 </script>
@@ -41,69 +45,28 @@ async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
       </button>
     </div>
     <template v-else>
-      <div class="operator-account-token-action">
+      <div v-for="{ mode, label, record } in rows" :key="mode" class="operator-account-token-action">
         <div class="operator-account-token-heading">
-          <span>只读 Token</span>
-          <button
-            v-if="activeReadToken"
-            class="operator-account-copy-button"
-            type="button"
-            aria-label="复制只读 Token"
-            @click="copyGameDataToken(activeReadToken)"
-          >
-            <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
-          </button>
-          <button
-            v-else
-            class="operator-account-action"
-            type="button"
-            :disabled="!!generatingGameDataToken"
-            aria-label="生成只读 Token"
-            @click="emit('generate', 'read')"
-          >
-            <v-progress-circular
-              v-if="generatingGameDataToken === 'read'"
-              indeterminate
-              size="14"
-              width="2"
-            />
-            {{ generatingGameDataToken === 'read' ? '生成中…' : '生成 Token' }}
+          <span>{{ label }}</span>
+          <div v-if="record?.token" class="token-tools">
+            <button class="operator-account-copy-button" type="button"
+              :aria-label="(visible === record ? '隐藏' : '显示') + label"
+              :title="visible === record ? '隐藏' : '显示'"
+              @click="visible = visible === record ? undefined : record">
+              <v-icon :icon="visible === record ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" size="17" />
+            </button>
+            <button class="operator-account-copy-button" type="button" :aria-label="'复制' + label"
+              title="复制" @click="copyGameDataToken(record)">
+              <v-icon icon="mdi-content-copy" size="16" />
+            </button>
+          </div>
+          <button v-else class="operator-account-action" type="button" :disabled="!!generatingGameDataToken"
+            :aria-label="'生成' + label" @click="emit('generate', mode)">
+            {{ generatingGameDataToken === mode ? '生成中…' : '生成 Token' }}
           </button>
         </div>
-        <code v-if="activeReadToken">{{ maskedGameDataToken(activeReadToken) }}</code>
-        <small v-if="endfield">{{ endfieldAccessHint('endfield-data.read', true) }}</small>
-      </div>
-      <div class="operator-account-token-action">
-        <div class="operator-account-token-heading">
-          <span>只写 Token</span>
-          <button
-            v-if="activeWriteToken"
-            class="operator-account-copy-button"
-            type="button"
-            aria-label="复制只写 Token"
-            @click="copyGameDataToken(activeWriteToken)"
-          >
-            <v-icon icon="mdi-content-copy" size="15" aria-hidden="true"></v-icon>
-          </button>
-          <button
-            v-else
-            class="operator-account-action"
-            type="button"
-            :disabled="!!generatingGameDataToken"
-            aria-label="生成只写 Token"
-            @click="emit('generate', 'write')"
-          >
-            <v-progress-circular
-              v-if="generatingGameDataToken === 'write'"
-              indeterminate
-              size="14"
-              width="2"
-            />
-            {{ generatingGameDataToken === 'write' ? '生成中…' : '生成 Token' }}
-          </button>
-        </div>
-        <code v-if="activeWriteToken">{{ maskedGameDataToken(activeWriteToken) }}</code>
-        <small v-if="endfield">{{ endfieldAccessHint('endfield-data.write', true) }}</small>
+        <code v-if="record?.token" class="user-select-all">{{ visible === record ? record.token : '•••••••• ' + (record.token.length > 8 ? record.token.slice(-6) : '') }}</code>
+        <small v-if="endfield">{{ endfieldAccessHint('endfield-data.' + mode, true) }}</small>
       </div>
     </template>
     <RouterLink class="operator-account-action operator-account-action-link" to="/projects">
@@ -111,3 +74,6 @@ async function copyGameDataToken(record: PatVO | undefined): Promise<void> {
     </RouterLink>
   </div>
 </template>
+<style scoped>
+.token-tools { display: flex; grid-column: 2; grid-row: 1 / 3; }
+</style>
