@@ -82,11 +82,11 @@ const siteNavigation: NavigationItem[] = [
     ],
   },
   { to: '/gamedata-import', label: '数据导入', icon: 'mdi-database-import-outline' },
-  { key: 'projects', to: '/projects', label: 'Token/授权管理', icon: 'mdi-view-grid-outline' },
+  { to: '/projects', label: 'Token/授权管理', icon: 'mdi-key-outline' },
   { to: '/user-guide', label: '用户指南', icon: 'mdi-book-open-variant-outline' },
   { to: '/developer', label: '开发者中心', icon: 'mdi-console-line' },
   { to: '/console', label: '控制台', icon: 'mdi-view-dashboard-outline' },
-  { to: '/about', label: '关于', icon: 'mdi-information-outline' },
+  { to: '/about', label: '关于酸橙云', icon: 'mdi-information-outline' },
 ]
 
 const classicMode = computed(() => !!route.meta.classicShell)
@@ -160,20 +160,20 @@ function closeMobileNavigation(): void {
     <ClassicShell v-if="classicMode" />
     <RouterView v-else-if="route.meta.console" />
     <div v-else class="site-shell" :class="{ 'site-shell-landing': isLanding }">
-      <header v-if="!isLanding" class="site-header">
+      <header v-if="!isLanding" class="site-header" @keydown.esc="closeMobileNavigation">
         <div class="header-inner">
           <nav class="header-primary" aria-label="主导航">
             <button
               class="site-nav-toggle"
               type="button"
-              aria-label="打开页面导航"
+              :aria-label="mobileNavigationOpen ? '关闭页面导航' : '打开页面导航'"
               aria-controls="site-mobile-nav"
               :aria-expanded="mobileNavigationOpen"
               @click="toggleMobileNavigation"
             >
               <v-icon :icon="mobileNavigationOpen ? 'mdi-close' : 'mdi-menu'"></v-icon>
             </button>
-            <RouterLink to="/" class="brand" @click="closeMobileNavigation">
+            <RouterLink to="/home" class="brand" aria-label="酸橙云首页" @click="closeMobileNavigation">
               <span class="brand-mark">
                 <img src="/logo.svg" alt="" width="30" height="30" />
               </span>
@@ -312,7 +312,6 @@ function closeMobileNavigation(): void {
               >
                 <v-icon :icon="item.icon" size="19" aria-hidden="true"></v-icon>
                 <span>{{ item.label }}</span>
-                <v-icon icon="mdi-chevron-down" size="18" aria-hidden="true"></v-icon>
               </div>
               <RouterLink
                 v-for="child in item.items"
@@ -732,7 +731,7 @@ a {
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1140px) {
   .header-primary {
     flex: none;
     align-items: center;
@@ -754,6 +753,9 @@ a {
 
   .site-mobile-nav {
     display: grid;
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     gap: 4px;
     padding: 8px 16px 14px;
     border-top: 1px solid rgb(255 253 246 / 0.14);

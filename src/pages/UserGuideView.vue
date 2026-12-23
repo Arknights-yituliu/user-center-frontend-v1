@@ -10,9 +10,9 @@ interface GuideQuestion {
 
 const guideQuestions: GuideQuestion[] = [
   {
-    question: '酸橙云会保存我的哪些内容？',
+    question: '我有多个游戏账号，导入时怎么区分？',
     answer:
-      '酸橙云主要保存已接入工具允许同步的个人配置和使用数据，例如偏好设置、收藏内容或工具进度。它不会读取你设备上的所有文件，具体保存范围以每个工具展示的说明和授权范围为准。',
+      '先核对游戏角色的 UID 和服务器，再确认要写入的档案。手动档案可以用备注区分，别只看昵称。',
   },
   {
     question: '换了设备，怎样找回之前的数据？',
@@ -20,9 +20,9 @@ const guideQuestions: GuideQuestion[] = [
       '在新设备上登录同一个酸橙云账号，然后打开已经接入酸橙云的工具。工具确认你的身份并获得必要授权后，就可以读取属于你的云端数据。',
   },
   {
-    question: '不登录还能使用工具吗？',
+    question: 'JSON 导入后会自动更新吗？',
     answer:
-      '这取决于具体工具。有些基础功能可以直接使用，但需要跨设备保存、同步或恢复个人数据的功能通常需要登录酸橙云账号。',
+      '不会。JSON 文件只包含导出时的干员数据，例如 MAA「干员识别」导出的文件。再次识别后需要重新导入，或在支持同步的工具中配置写入权限。',
   },
   {
     question: '授权之后，工具能看到我的登录密码吗？',
@@ -32,12 +32,12 @@ const guideQuestions: GuideQuestion[] = [
   {
     question: '我可以取消某个工具的授权吗？',
     answer:
-      '可以。在个人中心的“我的授权应用”中找到对应工具并撤销授权。撤销后，该工具将不能继续使用这份授权访问你的数据；已经保存的数据是否保留、如何删除，以工具提供的管理方式为准。',
+      '打开「Token/授权管理」，在「已授权应用」中撤销该应用的授权。如果还给过它 Token，需要另行撤销。撤销不会删除工具已经保存的数据。',
   },
   {
-    question: '酸橙云和浏览器缓存有什么区别？',
+    question: 'Token 泄露了怎么办？',
     answer:
-      '浏览器缓存只存在于当前浏览器和设备中，清理缓存或更换设备后可能找不回来。酸橙云把支持同步的数据和账号关联起来，登录后可以在不同设备上继续使用。',
+      '立即在「Token/授权管理」中撤销泄露的 Token，再为仍需使用的工具配置新 Token。共用旧 Token 的工具都会停止同步。',
   },
 ]
 
@@ -54,7 +54,7 @@ function toggleQuestion(index: number): void {
       title-id="guide-title"
       kicker="USER GUIDE"
       title-a="用户指南"
-      description="了解酸橙云如何保存、同步和管理你的个人数据"
+      description="建立游戏档案，同步数据，管理工具的访问权限"
       visual-bottom="USER GUIDE"
     >
       <template #visual>
@@ -82,21 +82,21 @@ function toggleQuestion(index: number): void {
             <span>01</span>
             <v-icon icon="mdi-arrow-top-right" size="18"></v-icon>
           </span>
-          <strong>它有什么用</strong>
+          <strong>建立档案</strong>
         </a>
         <a class="guide-index-tab guide-index-tab-yellow" href="#how-it-works">
           <span class="guide-index-tab-meta">
             <span>02</span>
             <v-icon icon="mdi-arrow-top-right" size="18"></v-icon>
           </span>
-          <strong>怎么工作</strong>
+          <strong>同步数据</strong>
         </a>
         <a class="guide-index-tab guide-index-tab-pink" href="#using-it">
           <span class="guide-index-tab-meta">
             <span>03</span>
             <v-icon icon="mdi-arrow-top-right" size="18"></v-icon>
           </span>
-          <strong>可以做什么</strong>
+          <strong>管理授权</strong>
         </a>
         <a class="guide-index-tab guide-index-tab-green" href="#faq">
           <span class="guide-index-tab-meta">
@@ -110,31 +110,32 @@ function toggleQuestion(index: number): void {
 
     <section id="overview" class="guide-section guide-overview" aria-labelledby="overview-title">
       <div class="guide-section-heading">
-        <p class="section-label">01 / 为什么需要酸橙云</p>
-        <h2 id="overview-title">把“只在这台设备上”的数据，变成“登录后随时可取”的个人数据。</h2>
-        <p>
-          你使用的每个工具，都可能积累一部分设置、收藏和进度。酸橙云负责把这些支持同步的数据和你的账号关联起来，让工具可以在得到你同意后，为你保存和恢复它们。
-        </p>
+        <p class="section-label">01 / 建立档案</p>
+        <h2 id="overview-title">选择数据来源</h2>
       </div>
 
       <div class="guide-benefit-grid">
         <article class="guide-benefit">
           <span class="benefit-number">01</span>
           <v-icon class="benefit-icon" icon="mdi-laptop-account" size="28"></v-icon>
-          <h3>换设备，也能接着用</h3>
-          <p>从电脑换到手机，或更换浏览器后，登录账号即可找回已经同步的数据。</p>
+          <h3>森空岛</h3>
+          <p>选择已绑定的游戏角色，核对 UID 和写入目标后导入。</p>
+          <RouterLink to="/gamedata-import?tab=skland">森空岛导入 ↗</RouterLink>
         </article>
         <article class="guide-benefit guide-benefit-yellow">
           <span class="benefit-number">02</span>
           <v-icon class="benefit-icon" icon="mdi-content-save-sync-outline" size="28"></v-icon>
-          <h3>减少重复设置</h3>
-          <p>常用的偏好、收藏和进度可以交给云端保存，不用每次重新配置。</p>
+          <h3>MAA 干员识别</h3>
+          <p>上传或粘贴 JSON 文件，更新明日方舟干员数据；例如 MAA「干员识别」导出的文件。</p>
+          <RouterLink to="/gamedata-import?tab=json">JSON 导入 ↗</RouterLink>
         </article>
         <article class="guide-benefit guide-benefit-pink">
           <span class="benefit-number">03</span>
           <v-icon class="benefit-icon" icon="mdi-shield-check-outline" size="28"></v-icon>
-          <h3>授权范围由你掌握</h3>
-          <p>每个工具只在你同意的范围内访问数据，你可以随时查看或撤销已有授权。</p>
+          <h3>手动创建</h3>
+          <p>进入对应游戏，添加档案并填写档案信息。</p>
+          <RouterLink to="/gamedata/arknights">明日方舟 ↗</RouterLink>
+          <RouterLink to="/gamedata/endfield">终末地 ↗</RouterLink>
         </article>
       </div>
     </section>
@@ -145,11 +146,8 @@ function toggleQuestion(index: number): void {
       aria-labelledby="how-it-works-title"
     >
       <div class="guide-section-heading guide-section-heading-wide">
-        <p class="section-label">02 / 大致工作原理</p>
-        <h2 id="how-it-works-title">一次登录，完成身份确认；一次授权，建立数据连接。</h2>
-        <p>
-          你不需要理解复杂的技术名词，只要记住：工具先确认“你是谁”，再确认“它可以访问什么”，最后才会读取或保存对应数据。
-        </p>
+        <p class="section-label">02 / 同步数据</p>
+        <h2 id="how-it-works-title">用 Token 连接第三方工具</h2>
       </div>
 
       <ol class="guide-process-list">
@@ -157,8 +155,8 @@ function toggleQuestion(index: number): void {
           <div class="process-step-number">1</div>
           <div class="process-step-icon"><v-icon icon="mdi-open-in-new" size="24"></v-icon></div>
           <div>
-            <h3>打开已接入的工具</h3>
-            <p>工具发现需要账号数据时，会引导你进入酸橙云完成连接。</p>
+            <h3>选中档案</h3>
+            <p>进入游戏数据页，核对目标档案的 UID 或备注。</p>
           </div>
         </li>
         <li class="process-step">
@@ -167,16 +165,16 @@ function toggleQuestion(index: number): void {
             <v-icon icon="mdi-account-check-outline" size="24"></v-icon>
           </div>
           <div>
-            <h3>登录酸橙云账号</h3>
-            <p>酸橙云确认当前操作属于你，工具不需要接触你的登录密码。</p>
+            <h3>选择权限</h3>
+            <p>从云端读取用只读 Token，向云端上传用只写 Token。</p>
           </div>
         </li>
         <li class="process-step">
           <div class="process-step-number">3</div>
           <div class="process-step-icon"><v-icon icon="mdi-tune-variant" size="24"></v-icon></div>
           <div>
-            <h3>确认授权范围</h3>
-            <p>你可以看到工具想要使用的能力，并决定是否允许这次连接。</p>
+            <h3>复制 Token</h3>
+            <p>复制已有的有效 Token。如果没有，先签发对应权限的 Token。</p>
           </div>
         </li>
         <li class="process-step">
@@ -185,8 +183,8 @@ function toggleQuestion(index: number): void {
             <v-icon icon="mdi-cloud-sync-outline" size="24"></v-icon>
           </div>
           <div>
-            <h3>开始同步和恢复</h3>
-            <p>连接建立后，工具按约定保存或读取属于你的数据。</p>
+            <h3>在工具中同步</h3>
+            <p>粘贴到工具的酸橙云设置中，按工具提示执行同步。</p>
           </div>
         </li>
       </ol>
@@ -194,16 +192,15 @@ function toggleQuestion(index: number): void {
       <div class="guide-note">
         <v-icon icon="mdi-lightbulb-on-outline" size="22"></v-icon>
         <p>
-          <strong>简单理解：</strong
-          >酸橙云像一个只为你开放的云端抽屉，工具需要经过你的允许，才能拿到抽屉里对应的东西。
+          <strong>工具只提供「酸橙云登录」？</strong>直接登录并核对授权范围，无需手动复制 Token。
         </p>
       </div>
     </section>
 
     <section id="using-it" class="guide-section guide-usage" aria-labelledby="using-it-title">
       <div class="guide-section-heading">
-        <p class="section-label">03 / 你可以用它做什么</p>
-        <h2 id="using-it-title">让账号成为工具之间稳定的连接点。</h2>
+        <p class="section-label">03 / 管理授权</p>
+        <h2 id="using-it-title">在哪里撤销访问权限？</h2>
       </div>
 
       <div class="guide-usage-layout">
@@ -213,8 +210,8 @@ function toggleQuestion(index: number): void {
               ><v-icon icon="mdi-swap-horizontal" size="23"></v-icon
             ></span>
             <div>
-              <h3>在不同设备间继续使用</h3>
-              <p>登录同一个账号，支持同步的内容就能跟随你移动，而不是跟随某个浏览器。</p>
+              <h3>游戏 Token</h3>
+              <p>按游戏和档案查找，核对只读或只写权限后撤销。</p>
             </div>
           </article>
           <article class="usage-row">
@@ -222,8 +219,8 @@ function toggleQuestion(index: number): void {
               ><v-icon icon="mdi-apps" size="23"></v-icon
             ></span>
             <div>
-              <h3>管理多个工具的数据连接</h3>
-              <p>在个人中心查看哪些工具已经连接、可以访问哪些数据，以及最近的授权状态。</p>
+              <h3>已授权应用</h3>
+              <p>通过酸橙云登录并授权的工具，按应用名称查找。撤销会影响该应用的所有授权。</p>
             </div>
           </article>
           <article class="usage-row">
@@ -231,20 +228,20 @@ function toggleQuestion(index: number): void {
               ><v-icon icon="mdi-shield-account-outline" size="23"></v-icon
             ></span>
             <div>
-              <h3>随时收回不再需要的访问</h3>
-              <p>不再使用某个工具时，可以撤销授权，让账号里的数据连接保持清晰可控。</p>
+              <h3>其他 PAT</h3>
+              <p>没有列在游戏档案下的个人访问令牌，按名称、权限和记录编号核对。</p>
             </div>
           </article>
         </div>
 
         <aside class="guide-usage-aside">
           <v-icon icon="mdi-account-lock-outline" size="30"></v-icon>
-          <p class="usage-aside-label">你始终是数据的主人</p>
+          <p class="usage-aside-label">撤销前确认影响范围</p>
           <p>
-            酸橙云提供保存和连接能力，但不会替你决定哪些工具值得信任。每次授权前看一眼范围，定期清理不再使用的连接，就能保持账号整洁。
+            同一枚 Token 可以被多个工具使用。撤销后，这些工具都无法再通过它访问数据。
           </p>
-          <RouterLink to="/home" class="usage-aside-link">
-            查看我的账号设置
+          <RouterLink to="/projects" class="usage-aside-link">
+            Token/授权管理
             <v-icon icon="mdi-arrow-top-right" size="16"></v-icon>
           </RouterLink>
         </aside>
@@ -253,9 +250,8 @@ function toggleQuestion(index: number): void {
 
     <section id="faq" class="guide-section guide-faq" aria-labelledby="faq-title">
       <div class="guide-section-heading guide-section-heading-faq">
-        <p class="section-label">04 / 常见问题</p>
-        <h2 id="faq-title">第一次使用时，最容易遇到的几个问题。</h2>
-        <p>下面的回答尽量用日常语言说明。如果某个工具有额外规则，请以它自己的提示为准。</p>
+        <p class="section-label">04 / FAQ</p>
+        <h2 id="faq-title">常见问题</h2>
       </div>
 
       <div class="faq-list">
@@ -276,7 +272,7 @@ function toggleQuestion(index: number): void {
               size="22"
             ></v-icon>
           </button>
-          <div v-if="openQuestion === index" :id="`faq-answer-${index}`" class="faq-answer">
+          <div v-show="openQuestion === index" :id="`faq-answer-${index}`" class="faq-answer">
             <p>{{ item.answer }}</p>
           </div>
         </article>
@@ -707,7 +703,7 @@ function toggleQuestion(index: number): void {
 
 .guide-section {
   scroll-margin-top: 78px;
-  padding: 76px 0 80px;
+  padding: 40px 0;
   border-bottom: 1px solid var(--site-line);
 }
 
@@ -718,7 +714,7 @@ function toggleQuestion(index: number): void {
 .guide-section-heading h2 {
   margin: 14px 0 0;
   color: var(--site-ink);
-  font-size: clamp(28px, 3.3vw, 44px);
+  font-size: 32px;
   font-weight: 700;
   letter-spacing: 0;
   line-height: 1.2;
@@ -747,6 +743,16 @@ function toggleQuestion(index: number): void {
   background: var(--site-surface);
 }
 
+.guide-benefit a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-right: 12px;
+  color: var(--site-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-weight: 700;
+}
 .guide-benefit-yellow {
   background: var(--site-warm);
 }
@@ -1088,6 +1094,7 @@ function toggleQuestion(index: number): void {
 }
 
 @media (max-width: 760px) {
+  .user-guide-page :deep(.secondary-page-header-visual) { display: none; }
   .user-guide-page {
     width: min(100% - 32px, 620px);
     padding-top: 24px;
@@ -1145,7 +1152,7 @@ function toggleQuestion(index: number): void {
   }
 
   .guide-section {
-    padding: 53px 0 57px;
+    padding: 28px 0;
   }
 
   .guide-section-heading h2 {

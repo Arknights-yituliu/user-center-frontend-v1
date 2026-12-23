@@ -6,6 +6,7 @@ import {
   type OAuthGrantGroup,
 } from '../../api/user-center/oauth-client-api'
 import { createMessage } from '../../utils/message'
+defineProps<{ embedded?: boolean }>()
 
 const pageLoading = ref(false)
 const loadFailed = ref(false)
@@ -92,8 +93,8 @@ function splitScopes(scope: string): string[] {
 </script>
 
 <template>
-  <main class="oauth-grants-page">
-    <div class="page-header">
+  <component :is="embedded ? 'div' : 'main'" :class="{ 'oauth-grants-page': !embedded }">
+    <div v-if="!embedded" class="page-header">
       <div>
         <h1 class="page-title">我的授权应用</h1>
         <p class="page-sub">管理你授权访问账号信息的第三方应用，可随时撤销</p>
@@ -204,7 +205,7 @@ function splitScopes(scope: string): string[] {
         </v-card-actions>
       </v-card>
     </v-dialog>
-  </main>
+  </component>
 </template>
 
 <style scoped>

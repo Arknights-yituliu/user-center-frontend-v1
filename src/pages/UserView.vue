@@ -9,7 +9,6 @@ import endfieldIcon from '../assets/ef.webp'
 import sklandIcon from '../assets/skland.webp'
 
 const router = useRouter()
-const pageLoading = ref(true)
 const loggedIn = ref(!!getTclToken())
 const buildTime = __FRONTEND_BUILD_TIME__
 const buildTimeLabel = buildTime
@@ -26,7 +25,7 @@ const buildTimeLabel = buildTime
 
 const profile = ref<TclProfileVO>({
   uid: Number(getTclUid()) || 0,
-  nickname: '--',
+  nickname: '',
   email: null,
   avatar: null,
   status: 1,
@@ -37,7 +36,6 @@ const profile = ref<TclProfileVO>({
 async function loadProfile(): Promise<void> {
   if (!getTclToken()) {
     loggedIn.value = false
-    pageLoading.value = false
     return
   }
 
@@ -49,8 +47,6 @@ async function loadProfile(): Promise<void> {
     }
   } catch {
     // 请求层统一处理登录失效，保留已加载的内容。
-  } finally {
-    pageLoading.value = false
   }
 }
 
@@ -61,24 +57,20 @@ onMounted(() => {
 
 <template>
   <main class="account-page">
-    <div v-if="pageLoading" class="account-loading">
-      <v-progress-circular indeterminate color="primary"></v-progress-circular>
-    </div>
-
-    <template v-else>
       <header class="account-header">
         <div class="account-header-copy">
-          <h1>酸橙云<br /><em>让这片大地数据互通</em></h1>
-          <p class="account-intro">备份、同步、维护、管理各个工具和设备上的数据</p>
+          <h1>酸橙云</h1>
+          <p class="account-intro">让这片大地数据互通</p>
         </div>
 
         <RouterLink v-if="loggedIn" class="identity-card" to="/account">
           <div class="identity-avatar">
             <v-img v-if="profile.avatar" :src="profile.avatar" alt="头像" />
-            <span v-else>{{ profile.nickname.charAt(0) }}</span>
+            <span v-else-if="profile.nickname">{{ Array.from(profile.nickname)[0] }}</span>
+            <v-icon v-else icon="mdi-account-outline" />
           </div>
           <div class="identity-copy">
-            <strong>{{ profile.nickname }}</strong>
+            <strong>{{ profile.nickname || '酸橙云账号' }}</strong>
             <div class="identity-details">
               <span>UID · {{ profile.uid || '--' }}</span>
               <span class="identity-destination"
@@ -107,6 +99,7 @@ onMounted(() => {
       <section class="content-module">
         <div class="module-intro">
           <h2 class="module-title">游戏数据</h2>
+          <p class="module-hint">管理游戏档案，维护游戏数据</p>
         </div>
 
         <div class="module-operation common-data-content">
@@ -139,6 +132,7 @@ onMounted(() => {
       <section class="content-module">
         <div class="module-intro">
           <h2 class="module-title">数据导入</h2>
+          <p class="module-hint">通过森空岛或JSON（MAA）更新数据</p>
         </div>
 
         <div class="module-operation common-data-content import-actions">
@@ -156,7 +150,7 @@ onMounted(() => {
               <v-icon icon="mdi-code-braces" size="22"></v-icon>
             </span>
             <span class="module-action-copy">
-              <strong class="module-action-title">MAA JSON 导入</strong>
+              <strong class="module-action-title">JSON 导入</strong>
             </span>
             <v-icon icon="mdi-arrow-top-right" size="18"></v-icon>
           </RouterLink>
@@ -166,16 +160,16 @@ onMounted(() => {
       <section class="content-module">
         <div class="module-intro">
           <h2 class="module-title">授权管理</h2>
+          <p class="module-hint">管理第三方工具对你数据的访问权限</p>
         </div>
 
         <div class="module-operation single-action-content">
           <RouterLink class="module-action-link" to="/projects">
             <span class="module-action-icon">
-              <v-icon icon="mdi-view-dashboard-outline" size="22"></v-icon>
+              <v-icon icon="mdi-key-outline" size="22"></v-icon>
             </span>
             <span class="module-action-copy">
               <strong class="module-action-title">Token/授权管理</strong>
-              <small class="module-action-description">管理游戏档案的访问权限</small>
             </span>
             <v-icon icon="mdi-arrow-top-right" size="18"></v-icon>
           </RouterLink>
@@ -211,7 +205,6 @@ onMounted(() => {
           </div>
         </nav>
       </section>
-    </template>
 
     <footer v-if="buildTimeLabel" class="debug-footer">前端构建时间 · {{ buildTimeLabel }}</footer>
   </main>
@@ -224,38 +217,32 @@ onMounted(() => {
   padding: 38px 0 64px;
 }
 
-.account-loading {
-  display: grid;
-  min-height: 60vh;
-  place-items: center;
-}
 
 .account-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   gap: 32px;
   align-items: center;
-  padding: 18px 0 38px;
+  padding: 0 0 28px;
   border-bottom: 1px solid var(--site-ink);
 }
 .account-header h1 {
   margin: 0;
   color: var(--site-ink);
-  font-size: 56px;
+  font-size: 44px;
   font-weight: 650;
   line-height: 1.1;
 }
-.account-header h1 em {
-  color: var(--site-accent);
-  font-style: normal;
-  font-size: 40px;
-}
 .account-intro {
-  max-width: 430px;
-  margin: 24px 0 0;
+  margin-top: 8px;
+  color: var(--site-accent);
+  font-size: 21px;
+  font-weight: 650;
+}
+.module-hint {
+  margin-top: 8px;
   color: var(--site-muted);
-  font-size: 15px;
-  line-height: 1.8;
+  font-size: 14px;
 }
 
 .identity-card,
@@ -264,7 +251,7 @@ onMounted(() => {
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 14px;
   align-items: center;
-  min-height: 124px;
+  min-height: 96px;
   width: 100%;
   padding: 18px;
   border: 1px solid var(--site-ink);
@@ -358,7 +345,7 @@ onMounted(() => {
   grid-template-columns: 28% minmax(0, 1fr);
   align-items: center;
   gap: 32px;
-  padding: 30px 0;
+  padding: 24px 0;
   border-bottom: 1px solid var(--site-line);
 }
 .module-title {
@@ -423,13 +410,12 @@ onMounted(() => {
   line-height: 1.35;
 }
 
-.module-action-description {
-  color: var(--site-muted);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
 .common-data-content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.single-action-content {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
@@ -468,16 +454,13 @@ onMounted(() => {
     grid-template-columns: 1fr;
     gap: 18px;
   }
-  .account-header h1 {
-    font-size: 44px;
+  .module-intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
   }
-  .account-header h1 em {
-    font-size: 30px;
-  }
-  .account-intro {
-    margin-top: 12px;
-    font-size: 14px;
-  }
+  .module-hint { margin: 0; font-size: 13px; }
   .content-module {
     padding: 22px 0;
   }
@@ -493,20 +476,27 @@ onMounted(() => {
   .account-header {
     padding: 8px 0 26px;
   }
-  .account-header h1 em {
-    font-size: 26px;
+  .account-header-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
   }
+  .account-header h1 { font-size: 32px; }
+  .account-intro { font-size: 16px; margin: 0; }
+  .content-module { padding: 18px 0; gap: 12px; }
+  .module-title { font-size: 20px; }
   .identity-card,
   .login-card-trigger {
-    min-height: 100px;
-    padding: 14px;
+    min-height: 76px;
+    padding: 10px 14px;
+    grid-template-columns: 44px minmax(0, 1fr);
   }
-  .common-data-content {
-    grid-template-columns: 1fr;
+  .login-card-trigger { grid-template-columns: 44px minmax(0, 1fr) 20px; }
+  .identity-avatar, .login-card-icon { width: 44px; height: 44px; }
+  .common-data-content,
+  .single-action-content {
     gap: 12px;
-  }
-  .import-actions {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 173px), 1fr));
   }
   .module-action-link {
     min-height: 68px;
@@ -522,17 +512,15 @@ onMounted(() => {
   .module-action-title {
     font-size: 14px;
   }
-  .import-actions .module-action-link {
-    grid-template-columns: 32px minmax(0, 1fr) 18px;
-    column-gap: 3px;
-    padding-inline: 6px;
-  }
-  .import-actions .module-action-title {
-    font-size: 13px;
-  }
   .more-links,
   .external-links {
     column-gap: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .common-data-content,
+  .single-action-content {
+    grid-template-columns: 1fr;
   }
 }
 .debug-footer {

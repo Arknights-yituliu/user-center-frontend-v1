@@ -32,7 +32,7 @@ interface GameDataImportTab {
 
 const tabs: GameDataImportTab[] = [
   { id: 'skland', label: '森空岛导入' },
-  { id: 'json', label: 'MAA JSON 导入' },
+  { id: 'json', label: 'JSON 导入' },
 ]
 
 const route = useRoute()
@@ -134,7 +134,7 @@ const maaInput = computed(() => {
     return { error: '', operators: parseMaaOperBox(jsonContent.value) }
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : '无法解析 MAA JSON。',
+      error: error instanceof Error ? error.message : '无法解析 JSON。',
       operators: null,
     }
   }
@@ -294,7 +294,7 @@ void loadCloudAccounts()
       title-id="gamedata-import-title"
       kicker="DATA IMPORT"
       title-a="数据导入"
-      description="从森空岛或 MAA 导入游戏数据"
+      description="通过森空岛或JSON（MAA）更新数据"
       visual-icon="mdi-database-import-outline"
     />
 
@@ -395,7 +395,7 @@ void loadCloudAccounts()
             :disabled="isUploading || isReadingJsonFile"
             @click="openJsonFilePicker"
           >
-            选择 MAA JSON 文件
+            选择 JSON 文件
           </button>
         </div>
 
@@ -403,7 +403,7 @@ void loadCloudAccounts()
           v-model="jsonContent"
           class="gamedata-import-json-editor"
           aria-label="JSON 文件内容"
-          placeholder="选择文件或粘贴 MAA「干员识别」导出的 JSON 数组。"
+          placeholder="选择 JSON 文件或粘贴数据。支持 MAA「干员识别」导出的 JSON 数组。"
           spellcheck="false"
           :readonly="isUploading || isReadingJsonFile"
         ></textarea>

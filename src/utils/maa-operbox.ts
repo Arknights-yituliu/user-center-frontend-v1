@@ -50,7 +50,9 @@ function upgrades(value: unknown, field: string): MaaUpgrade[] {
 /** 文件和剪贴板均导出顶层数组，只导入已拥有的干员。 */
 export function parseMaaOperBox(content: string): MaaOperator[] {
   const data: unknown = JSON.parse(content.trim())
-  if (!Array.isArray(data)) throw new Error('请选择 MAA 干员识别导出的 JSON 数组。')
+  if (!Array.isArray(data)) {
+    throw new Error('请选择符合要求的 JSON 数组，例如 MAA「干员识别」导出的文件。')
+  }
   const owned: MaaOperator[] = []
   for (const [index, item] of data.entries()) {
     if (

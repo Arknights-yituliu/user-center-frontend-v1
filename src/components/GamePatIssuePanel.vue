@@ -19,6 +19,7 @@ import { targetKey } from '../types/skland-import'
 import { copyText } from '../utils/copy-text'
 import { createMessage } from '../utils/message'
 import { maskTokenMiddle } from '../utils/token-display'
+import PatRecords from './PatRecords.vue'
 
 const props = defineProps<{
   akAccounts: AkAccountVO[]
@@ -41,7 +42,7 @@ const scopesLoading = ref(true)
 const scopesError = ref(false)
 const signing = ref<GamePatMode | null>(null)
 const issuedPats = ref<PatIssueVO[]>([])
-const revokedPatIds = new Set<number>()
+const recordsStatus = ref<'loading' | 'ready' | 'failed'>('loading')
 const revokeTarget = ref<PatIssueVO | null>(null)
 const revoking = ref(false)
 const revokeDialogOpen = computed({
@@ -77,8 +78,8 @@ const readTargets = computed<{ key: string; label: string; payload: PatPayload }
     },
   })),
 ])
-const readPat = computed(() =>
-  issuedPats.value.find((pat) => pat.scope === gamePatModes.read.scope && !pat.payload),
+const readPats = computed(() =>
+  issuedPats.value.filter((pat) => pat.scope === gamePatModes.read.scope && !pat.payload),
 )
 const writePats = computed(() =>
   issuedPats.value.filter((pat) => pat.scope === gamePatModes.write.scope && !pat.payload),
@@ -108,12 +109,13 @@ const customReadTarget = computed(() =>
 watch(customReadTarget, (target) => {
   if (!target) customTargetKey.value = ''
 })
-const customPat = computed(() => {
+const customPats = computed(() => {
   const target = customReadTarget.value?.payload
   const scope = customScopes.value.join(',')
-  if (!scope) return undefined
-  return issuedPats.value.find((pat) => {
-    if (pat.scope !== scope) return false
+  if (!scope) return []
+  const expected = [...customScopes.value].sort().join(',')
+  return issuedPats.value.filter((pat) => {
+    if (pat.scope.split(',').map(s => s.trim()).sort().join(',') !== expected) return false
     if (!target) return !pat.payload
     if (matchesGamePat(pat, scope, target)) return true
     if (scope === 'arknights-data.read' || scope === 'endfield-data.read') return false
@@ -128,8 +130,7 @@ const duplicateTarget = computed(() => {
   const target = customReadTarget.value?.payload
   return (
     !!target &&
-    !!customPat.value &&
-    matchesGamePat(customPat.value, customScopes.value.join(','), target)
+    customPats.value.some(pat => matchesGamePat(pat, customScopes.value.join(','), target))
   )
 })
 
@@ -138,7 +139,7 @@ async function loadScopes(): Promise<void> {
   scopesError.value = false
   try {
     const { data } = await listPatScopes()
-    scopeOptions.value = data ?? []
+    scopeOptions.value = (data ?? []).filter(item => !item.code.startsWith('config.') && item.code !== 'all')
   } catch {
     scopesError.value = true
   } finally {
@@ -146,28 +147,26 @@ async function loadScopes(): Promise<void> {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   void loadScopes()
-  try {
-    const { data } = await listPats()
-    const known = issuedPats.value
-    issuedPats.value = [
-      ...known,
-      ...(data ?? []).filter(
-        (pat) =>
-          pat.clientId === TCL_CLIENT_ID &&
-          pat.expiresInSeconds > 0 &&
-          !revokedPatIds.has(pat.id) &&
-          !known.some((entry) => entry.id === pat.id),
-      ),
-    ]
-  } catch {
-    // 请求层展示错误，仍可签发新令牌。
-  }
+  void loadRecords()
 })
 
+async function loadRecords() {
+  recordsStatus.value = 'loading'
+  issuedPats.value = []
+  try {
+    const { data } = await listPats()
+    if (!Array.isArray(data)) throw new Error('PAT 列表格式错误')
+    issuedPats.value = data.filter(pat => pat.clientId === TCL_CLIENT_ID && pat.expiresInSeconds > 0)
+    recordsStatus.value = 'ready'
+  } catch {
+    recordsStatus.value = 'failed'
+  }
+}
+
 async function signGamePat(mode: GamePatMode): Promise<void> {
-  if (signing.value) return
+  if (signing.value || revokeTarget.value || recordsStatus.value !== 'ready') return
   if (
     mode === 'custom' &&
     (duplicateTarget.value ||
@@ -197,7 +196,7 @@ async function signGamePat(mode: GamePatMode): Promise<void> {
     issuedPats.value = [data, ...issuedPats.value.filter((pat) => pat.id !== data.id)]
     createMessage({ text: `${name} 已签发`, type: 'success' })
   } catch {
-    // 请求层展示错误。
+    await loadRecords()
   } finally {
     signing.value = null
   }
@@ -214,7 +213,7 @@ async function copyPat(pat: PatIssueVO): Promise<void> {
 
 async function confirmRevokePat(): Promise<void> {
   const target = revokeTarget.value
-  if (!target || revoking.value) return
+  if (!target || revoking.value || signing.value || !Number.isSafeInteger(target.id)) return
   if (!getTclToken()) {
     createMessage({ text: '请先登录酸橙云账号', type: 'error' })
     return
@@ -223,12 +222,12 @@ async function confirmRevokePat(): Promise<void> {
   revoking.value = true
   try {
     await revokePat(target.id)
-    revokedPatIds.add(target.id)
     issuedPats.value = issuedPats.value.filter((pat) => pat.id !== target.id)
     revokeTarget.value = null
     createMessage({ text: 'PAT 已撤销', type: 'success' })
   } catch {
-    // 请求层展示失败原因，保留确认弹窗以便重试。
+    revokeTarget.value = null
+    await loadRecords()
   } finally {
     revoking.value = false
   }
@@ -237,26 +236,25 @@ async function confirmRevokePat(): Promise<void> {
 
 <template>
   <div class="game-pat-panel">
+    <p v-if="recordsStatus === 'loading'" class="game-pat-expiry" role="status">正在核对已有 PAT…</p>
+    <v-alert v-else-if="recordsStatus === 'failed'" class="game-pat-expiry" type="warning" variant="tonal" role="alert">
+      无法核对已有 PAT，签发已暂停。
+      <v-btn variant="text" prepend-icon="mdi-refresh" @click="loadRecords">重新加载</v-btn>
+    </v-alert>
     <section class="game-pat-card" aria-labelledby="game-read-pat">
       <h2 id="game-read-pat">游戏读 PAT</h2>
       <p>仅授予游戏数据读取权限。{{ endfieldAccessHint(gamePatModes.read.scope) }}</p>
       <div class="game-pat-actions">
         <v-btn
           color="primary"
-          :disabled="!!signing"
+          :disabled="!!signing || recordsStatus !== 'ready'"
           :loading="signing === 'read'"
           @click="signGamePat('read')"
         >
           签发游戏读 PAT
         </v-btn>
-        <v-btn v-if="readPat" variant="outlined" @click="copyPat(readPat)">复制读 PAT</v-btn>
-        <v-btn v-if="readPat" color="error" variant="text" @click="revokeTarget = readPat">
-          撤销
-        </v-btn>
       </div>
-      <code v-if="readPat" aria-label="已签发的游戏读 PAT">{{
-        maskTokenMiddle(readPat.token)
-      }}</code>
+      <PatRecords :records="readPats" :busy="!!signing" @copy="copyPat" @revoke="revokeTarget = $event" />
     </section>
 
     <section class="game-pat-card" aria-labelledby="game-write-pat">
@@ -265,24 +263,14 @@ async function confirmRevokePat(): Promise<void> {
       <div class="game-pat-actions">
         <v-btn
           color="primary"
-          :disabled="!!signing"
+          :disabled="!!signing || recordsStatus !== 'ready'"
           :loading="signing === 'write'"
           @click="signGamePat('write')"
         >
           签发游戏写 PAT
         </v-btn>
       </div>
-      <ul v-if="writePats.length" class="game-pat-token-list" aria-label="已签发的游戏写 PAT">
-        <li v-for="pat in writePats" :key="pat.id">
-          <code>{{ maskTokenMiddle(pat.token) }}</code>
-          <div class="game-pat-actions">
-            <v-btn size="small" variant="outlined" @click="copyPat(pat)">复制写 PAT</v-btn>
-            <v-btn size="small" color="error" variant="text" @click="revokeTarget = pat">
-              撤销
-            </v-btn>
-          </div>
-        </li>
-      </ul>
+      <PatRecords :records="writePats" :busy="!!signing" @copy="copyPat" @revoke="revokeTarget = $event" />
     </section>
 
     <section class="game-pat-card" aria-labelledby="custom-game-pat">
@@ -348,25 +336,15 @@ async function confirmRevokePat(): Promise<void> {
         <v-btn
           color="primary"
           :disabled="
-            duplicateTarget || !customScopes.length || scopesLoading || scopesError || !!signing
+            recordsStatus !== 'ready' || duplicateTarget || !customScopes.length || scopesLoading || scopesError || !!signing
           "
           :loading="signing === 'custom'"
           @click="signGamePat('custom')"
         >
           签发自定义 PAT
         </v-btn>
-        <v-btn v-if="customPat" variant="outlined" @click="copyPat(customPat)"
-          >复制自定义 PAT</v-btn
-        >
-        <v-btn v-if="customPat" color="error" variant="text" @click="revokeTarget = customPat">
-          撤销
-        </v-btn>
       </div>
-      <div v-if="customPat">
-        <p>当前匹配的权限 {{ customPat.scope }}</p>
-
-        <code aria-label="已签发的自定义 PAT">{{ maskTokenMiddle(customPat.token) }}</code>
-      </div>
+      <PatRecords :records="customPats" :busy="!!signing" @copy="copyPat" @revoke="revokeTarget = $event" />
     </section>
     <p class="game-pat-expiry">新签发的 PAT 有效期为 {{ validDays }} 天。</p>
 
@@ -374,7 +352,7 @@ async function confirmRevokePat(): Promise<void> {
       <v-card v-if="revokeTarget" rounded="4">
         <v-card-title>撤销 PAT</v-card-title>
         <v-card-text>
-          <p>{{ revokeTarget.name }}</p>
+          <p>{{ revokeTarget.name }} · #{{ revokeTarget.id }}</p>
           <code class="game-pat-revoke-token">{{ maskTokenMiddle(revokeTarget.token) }}</code>
           <p>确认后，这枚 PAT 将立即失效。</p>
         </v-card-text>
@@ -435,25 +413,6 @@ async function confirmRevokePat(): Promise<void> {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-}
-.game-pat-token-list {
-  display: grid;
-  gap: 8px;
-  padding: 0;
-  list-style: none;
-}
-.game-pat-token-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--site-line);
-}
-.game-pat-token-list code {
-  min-width: 0;
-  flex: 1 1 160px;
 }
 .game-pat-scopes {
   display: grid;

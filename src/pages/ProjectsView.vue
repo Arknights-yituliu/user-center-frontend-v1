@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import SecondaryPageHeader from '../components/SecondaryPageHeader.vue'
 import GameArchiveLogin from '../components/GameArchiveLogin.vue'
+import OAuthGrants from './account/oauth-grants.vue'
 import '../assets/css/game-archives.css'
 import { getTclToken } from '../api/user-center/request'
 import {
@@ -121,6 +122,7 @@ const onlyUnexpired = ref(true)
 
 /** 后端 PAT 原始列表：卡片上的令牌全部由它派生，不在前端伪造 */
 const pats = ref<PatVO[]>([])
+const revokeTarget = ref<PatVO | null>(null)
 /** 账号本身（不含令牌），由两个游戏账号接口拉取 */
 const accountBases = ref<CommonAccount[]>([])
 
@@ -131,6 +133,35 @@ const accountCards = computed<CommonAccount[]>(() =>
     tokenConnections: toConnections(account, pats.value),
   })),
 )
+
+const otherPats = computed(() => {
+  const displayed = new Set(accountCards.value.flatMap(a => a.tokenConnections.map(c => c.id)))
+  return pats.value.filter(p => !displayed.has(p.id) && (!onlyUnexpired.value || p.expiresInSeconds > 0))
+})
+
+async function revokeOtherPat() {
+  const record = revokeTarget.value
+  if (!record || !canManage.value || !Number.isSafeInteger(record.id) || !otherPats.value.includes(record)) return
+  busy.value = true
+  visibleTokenId.value = null
+  notice.value = ''
+  try {
+    await revokePat(record.id)
+  } catch {
+    notice.value = '无法确认撤销结果，请核对 PAT 列表。'
+  } finally {
+    await loadPats()
+    revokeTarget.value = null
+    busy.value = false
+  }
+  if (tokenStatus.value === 'ready' && !pats.value.some(p => p.id === record.id && p.expiresInSeconds > 0)) {
+    notice.value = ''
+    createMessage({ text: 'PAT 已撤销', type: 'success' })
+  } else {
+    notice.value = '无法确认撤销结果，请核对 PAT 列表。'
+    createMessage({ text: notice.value, type: 'warning' })
+  }
+}
 
 const groups = computed(() =>
   commonDataProjects.map((project) => ({
@@ -428,15 +459,15 @@ async function confirmAction() {
 }
 
 /** 复制令牌明文 */
-async function copyCommonToken(connection: CommonTokenConnection): Promise<void> {
+async function copyCommonToken(connection: { token: string }): Promise<void> {
   try {
     await copyText(connection.token)
     createMessage({
-      text: `通用数据${commonTokenMeta[connection.scope].label}已复制`,
+      text: 'Token 已复制',
       type: 'success',
     })
   } catch {
-    return
+    createMessage({ text: '复制失败，请显示 Token 后手动复制。', type: 'warning' })
   }
 }
 
@@ -455,12 +486,12 @@ function remainingText(seconds: number): string {
 }
 
 /** 切换某条令牌明文的显示 / 隐藏 */
-function toggleTokenVisibility(connection: CommonTokenConnection): void {
+function toggleTokenVisibility(connection: { id: number }): void {
   visibleTokenId.value = isTokenVisible(connection) ? null : connection.id
 }
 
 /** 是否展示某条令牌的明文 */
-function isTokenVisible(connection: CommonTokenConnection): boolean {
+function isTokenVisible(connection: { id: number }): boolean {
   return visibleTokenId.value === connection.id
 }
 
@@ -502,13 +533,14 @@ onMounted(() => {
           <input v-model="onlyUnexpired" type="checkbox" />
           仅显示未过期
         </label>
-        <RouterLink class="project-visit-button" to="/console/gamedata-import?tab=third-party">全部 PAT</RouterLink>
+        <a class="project-visit-button" href="#grants">已授权应用</a>
+        <a class="project-visit-button" href="#other-pats">其他 PAT</a>
         <RouterLink class="project-visit-button" to="/projects/pat">
           <v-icon icon="mdi-key-plus" size="16" />签发 PAT
           <v-icon icon="mdi-arrow-top-right" size="16" />
         </RouterLink>
       </div>
-      <p class="mt-2">档案只展示本应用的单项读写令牌。相同档案和权限共用名额，其他令牌请前往“全部 PAT”查看。</p>
+      <p class="mt-2 text-body-2">同一档案的相同单项权限目前共用签发名额。</p>
       <v-alert v-if="notice" class="mt-4" type="warning" variant="tonal">{{ notice }}</v-alert>
       <div v-if="tokenStatus === 'failed'" class="content-empty" role="alert">
         Token 列表加载失败
@@ -717,6 +749,48 @@ onMounted(() => {
           </div>
         </section>
       </template>
+      <section id="grants" class="management-section">
+        <h2>已授权应用</h2>
+        <OAuthGrants embedded />
+      </section>
+      <section id="other-pats" class="management-section">
+        <h2>{{ accountErrors.length ? '未归入档案的 PAT' : '其他 PAT' }}</h2>
+        <p v-if="accountsLoading || tokenStatus === 'loading'" role="status">正在读取…</p>
+        <p v-else-if="tokenStatus === 'failed'" role="alert">PAT 列表加载失败</p>
+        <template v-else>
+          <p v-if="accountErrors.length">部分档案未加载，对应 Token 暂列于此。</p>
+          <p v-if="!otherPats.length" class="content-empty">{{ onlyUnexpired ? '暂无其他有效 PAT' : '暂无其他 PAT' }}</p>
+          <article v-for="pat in otherPats" :key="pat.id" class="pat-row">
+            <div>
+              <strong>{{ pat.name || '未命名 PAT' }}</strong> · #{{ pat.id }}
+              <p>{{ scopeLabel(pat.scope) }} · {{ remainingText(pat.expiresInSeconds) }}</p>
+              <p v-if="pat.payload?.game_uid">{{ pat.payload.game_name }} UID {{ pat.payload.game_uid }}<span v-if="pat.payload.server_id"> · 服务器 {{ pat.payload.server_id }}</span></p>
+              <code v-if="pat.token">{{ isTokenVisible(pat) ? pat.token : maskTokenMiddle(pat.token) }}</code>
+            </div>
+            <div class="content-item-actions">
+              <button v-if="pat.token" class="icon-button" :aria-label="`${isTokenVisible(pat) ? '隐藏' : '显示'} PAT #${pat.id}`" :title="isTokenVisible(pat) ? '隐藏 PAT' : '显示 PAT'" @click="toggleTokenVisibility(pat)">
+                <v-icon :icon="isTokenVisible(pat) ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" size="17" />
+              </button>
+              <button v-if="pat.token && pat.expiresInSeconds > 0" class="icon-button" title="复制 PAT" :aria-label="`复制 PAT #${pat.id}`" @click="copyCommonToken(pat)"><v-icon icon="mdi-content-copy" size="16" /></button>
+              <button v-if="pat.expiresInSeconds > 0" class="icon-button icon-button-danger" title="撤销 PAT" :aria-label="`撤销 PAT #${pat.id}`" :disabled="!canManage" @click="revokeTarget = pat"><v-icon icon="mdi-key-remove" size="16" /></button>
+            </div>
+          </article>
+        </template>
+      </section>
+      <v-dialog :model-value="!!revokeTarget" :persistent="busy" max-width="460" @update:model-value="!busy && (revokeTarget = null)">
+        <v-card v-if="revokeTarget" class="token-confirm">
+          <v-card-title>撤销 PAT？</v-card-title>
+          <v-card-text>
+            <p>{{ revokeTarget.name }} · #{{ revokeTarget.id }}</p>
+            <p>{{ scopeLabel(revokeTarget.scope) }}</p>
+            <p class="mt-4">所有使用此 PAT 的工具都将失去访问权限。此操作无法撤回。</p>
+          </v-card-text>
+          <v-card-actions>
+            <v-btn :disabled="busy" @click="revokeTarget = null">取消</v-btn>
+            <v-btn color="error" :loading="busy" @click="revokeOtherPat">确认撤销</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
       <v-dialog :model-value="!!pending" max-width="460" @update:model-value="pending = null">
         <v-card v-if="pending" class="token-confirm">
           <v-card-title>{{ pending.action }} Token？</v-card-title>
@@ -747,13 +821,24 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.management-section { margin-top: 40px; scroll-margin-top: 90px; }
+.management-section h2 { font-size: 21px; margin-bottom: 16px; }
+.pat-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; padding: 16px; border-top: 1px solid var(--site-line); background: var(--site-surface); overflow-wrap: anywhere; }
+.pat-row > div:first-child { min-width: 0; flex: 1 1 320px; }
+.pat-row p, .pat-row code { font-size: 13px; color: var(--site-muted); }
+@media (max-width: 820px) {
+  .projects-page :deep(.secondary-page-header-visual) { display: none; }
+  .projects-page :deep(.secondary-page-header h1) { font-size: 30px; }
+  .projects-page .project-section-title-row { margin-top: 24px; gap: 10px; }
+  .projects-page .project-section-title-row > .project-visit-button { margin-left: 0; }
+}
 .token-confirm {
   overflow-wrap: anywhere;
 }
 .archive-empty {
   flex-wrap: wrap;
 }
-.project-section-title-row > .project-visit-button {
+.project-section-title-row > .project-visit-button:first-of-type {
   margin-left: auto;
 }
 .projects-page {

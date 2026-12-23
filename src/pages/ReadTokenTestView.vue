@@ -121,6 +121,7 @@ onBeforeUnmount(() => {
       <form @submit.prevent="testRead(item)">
         <v-textarea
           v-model="item.token"
+          @update:model-value="item.results = []; item.message = ''"
           :label="`${item.title}读 Token`"
           rows="2"
           variant="outlined"

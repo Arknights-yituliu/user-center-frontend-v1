@@ -18,6 +18,42 @@ vm.runInNewContext(
 const { matchesGamePat } = patModule.exports
 const prefixedToken = `tlc_pat_${'a'.repeat(64)}`
 
+test('其他 PAT 按记录 ID 排除档案已展示项，并响应过期筛选', () => {
+  const onlyUnexpired = { value: true }
+  const { otherPats } = loadPageLogic('ProjectsView', ['otherPats'], {
+    computed: get => ({ get value() { return get() } }),
+    onlyUnexpired,
+    accountCards: { value: [{ tokenConnections: [{ id: 1 }] }] },
+    pats: { value: [1, 2, 3].map(id => ({ id, expiresInSeconds: id === 3 ? 0 : 10 })) },
+  })
+  assert.deepEqual(otherPats.value.map(p => p.id), [2])
+  onlyUnexpired.value = false
+  assert.deepEqual(otherPats.value.map(p => p.id), [2, 3])
+})
+
+test('签发面板保留同权限的有效记录，核对失败清除旧值并暂停签发', async () => {
+  const issuedPats = { value: [] }
+  const recordsStatus = { value: 'loading' }
+  let data = [1, 2, 3, 4].map(id => ({ id, scope: 'gama-data.read',
+    clientId: id === 4 ? 'other' : clientId, expiresInSeconds: id === 3 ? 0 : 10 }))
+  const panel = loadPageLogic('../components/GamePatIssuePanel',
+    ['loadRecords', 'signGamePat', 'gamePatModes', 'readPats'], {
+      computed: get => ({ get value() { return get() } }),
+      issuedPats, recordsStatus, signing: { value: null }, revokeTarget: { value: null },
+      TCL_CLIENT_ID: clientId, listPats: async () => ({ data }),
+    })
+  await panel.loadRecords()
+  assert.deepEqual(panel.readPats.value.map(p => p.id), [1, 2])
+  data = null
+  await panel.loadRecords()
+  assert.equal(recordsStatus.value, 'failed')
+  assert.equal(issuedPats.value.length, 0)
+  await panel.signGamePat('read')
+  data = []
+  await panel.loadRecords()
+  assert.equal(recordsStatus.value, 'ready')
+})
+
 const projects = loadPageLogic('ProjectsView', [
   'commonDataProjects',
   'commonTokenScopes',

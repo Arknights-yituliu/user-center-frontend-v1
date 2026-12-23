@@ -25,6 +25,11 @@ import { consoleRoute } from '../console/routes'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.hash || to.path === from.path || to.meta.classicShell || to.meta.console) return false
+    return { top: 0, left: 0 }
+  },
   routes: [
     consoleRoute,
     // 根路径直接进入新版用户中心；旧介绍页文件保留，暂不作为默认入口。
