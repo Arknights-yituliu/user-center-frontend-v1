@@ -87,7 +87,10 @@ async function sendVerificationCode() {
  * 仅有账号密码一种注册方式：用户名、邮箱、邮箱验证码、密码必填，昵称选填
  */
 async function toRegister() {
-    const form = inputContent.value
+    if (registerLoading.value) return
+    const form = {...inputContent.value}
+    form.userName = form.userName.trim()
+    form.email = form.email.trim()
 
     if (!checkField(form.userName, "用户名")) {
         return
@@ -105,7 +108,8 @@ async function toRegister() {
         return
     }
 
-    if (!checkField(form.verificationCode, "邮箱验证码")) {
+    if (!/^\d{6}$/.test(form.verificationCode)) {
+        createMessage({text: '请输入 6 位邮箱验证码', type: 'warning'})
         return
     }
 
@@ -139,13 +143,9 @@ async function toRegister() {
             await continueOAuth(flow, data?.token, true, router)
             return
         }
-        // 普通注册：保存 TCL 会话并跳转首页
         setTclSession(data.token, data.uid)
-        createMessage({type: 'success', text: '注册成功，即将跳转到首页'})
-        // 原项目此处跳转 OperatorSurvey 干员导入流程（本项目无该路由），改为跳转首页
-        setTimeout(() => {
-            router.push(returnTo || '/')
-        }, 1500)
+        createMessage({type: 'success', text: returnTo ? '注册成功，正在返回原页面' : '注册成功，正在前往首页'})
+        await router.push(returnTo || '/')
     } catch {
         // 错误提示已在 tclRequest 内部统一弹出
     } finally {
@@ -156,360 +156,74 @@ async function toRegister() {
 
 <template>
   <div class="auth-page">
-    <section class="auth-intro">
-      <div class="auth-intro-top">
-        <img src="/logo.svg" alt="" width="40" height="40" />
-        <span>酸橙云 / ACCOUNT</span>
-      </div>
-      <div class="auth-intro-copy">
-        <p class="auth-kicker">START HERE</p>
-        <h1>你的数据，<br /><em>值得被带走。</em></h1>
-        <p>创建一个酸橙云账号，在支持酸橙云的工具之间保持自己的资料和使用体验。</p>
-      </div>
-      <div class="auth-intro-foot">
-        <span>02</span>
-        <span>一个账号 · 多个入口</span>
-      </div>
-    </section>
-
     <v-card class="login-card m-a" max-width="440" width="100%">
-      <!-- 标题区 -->
       <div class="login-header">
-        <div class="login-eyebrow">酸橙云账号中心</div>
-        <div class="login-title">创建酸橙云账号</div>
-        <div v-if="flow" class="login-sub">注册后继续第三方授权，不会更改本站登录账号。</div>
-        <div v-else class="login-sub">注册后可以在支持酸橙云的工具中使用同一个账号</div>
-        <v-btn text="已有账号，去登录" variant="text" color="primary" @click="toLogin()"></v-btn>
+        <div class="auth-brand"><img src="/logo.svg" alt="" width="28" height="28" /><span>酸橙云</span></div>
+        <h1 class="login-title">创建酸橙云账号</h1>
+        <div v-if="flow" class="login-sub">注册后继续第三方授权。</div>
       </div>
+      <div class="auth-divider"></div>
 
       <v-card-text>
         <label class="m-0-4" for="register-username">用户名</label>
-        <v-text-field
-            density="compact"
-            id="register-username"
-            v-model="inputContent.userName"
-            placeholder="3-20 位，仅字母、数字、下划线"
-            autocomplete="username"
-            color="primary"
-            variant="outlined"
-            class="m-4"
-        ></v-text-field>
-
-        <label class="m-0-4" for="register-password">登录密码</label>
-        <v-text-field
-            density="compact"
-            id="register-password"
-            color="primary"
-            v-model="inputContent.password"
-            variant="outlined"
-            type="password"
-            placeholder="6-32 位，仅数字、字母、@、下划线"
-            autocomplete="new-password"
-            hide-details="auto"
-            class="m-4"
-        ></v-text-field>
-
-        <label class="m-0-4" for="register-confirm-password">确认密码</label>
-        <v-text-field
-            density="compact"
-            id="register-confirm-password"
-            color="primary"
-            v-model="inputContent.confirmPassword"
-            variant="outlined"
-            type="password"
-            placeholder="再次输入密码"
-            autocomplete="new-password"
-            hide-details="auto"
-            class="m-4"
-        ></v-text-field>
+        <v-text-field density="compact" id="register-username" v-model="inputContent.userName"
+          placeholder="3-20 位，仅字母、数字、下划线" autocomplete="username" color="primary"
+          variant="outlined" class="m-4"></v-text-field>
 
         <label class="m-0-4" for="register-email">邮箱</label>
-        <v-text-field
-            density="compact"
-            id="register-email"
-            color="primary"
-            v-model="inputContent.email"
-            variant="outlined"
-            placeholder="用于验证身份与找回密码"
-            autocomplete="email"
-            class="m-4"
-        ></v-text-field>
+        <v-text-field density="compact" id="register-email" v-model="inputContent.email"
+          variant="outlined" placeholder="用于验证身份与找回密码" autocomplete="email" color="primary"
+          class="m-4"></v-text-field>
 
         <label class="m-0-4" for="register-code">邮箱验证码</label>
-        <!-- 6 位验证码分格输入（不设 color，避免 OTP 格子背景被染成主色） -->
-        <v-otp-input
-            v-model="inputContent.verificationCode"
-            id="register-code"
-            aria-label="邮箱验证码"
-            length="6"
-            type="number"
-            density="compact"
-            variant="outlined"
-            autocomplete="one-time-code"
-            class="m-4"
-        ></v-otp-input>
-
-        <!-- 获取验证码按钮放在验证码输入框下方，上间距收紧 -->
-        <div class="flex justify-center mt-1 mb-4">
-          <v-btn
-              color="primary"
-              variant="text"
-              :loading="sendCodeLoading"
-              :disabled="codeCountdown > 0"
-              @click="sendVerificationCode"
-          >{{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '获取验证码' }}</v-btn>
+        <div class="code-row">
+          <v-otp-input v-model="inputContent.verificationCode" id="register-code" aria-label="邮箱验证码"
+            length="6" type="number" density="compact" variant="outlined" autocomplete="one-time-code"
+            class="code-input"></v-otp-input>
+          <v-btn color="primary" variant="text" :loading="sendCodeLoading" :disabled="codeCountdown > 0"
+            @click="sendVerificationCode">{{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '获取验证码' }}</v-btn>
         </div>
 
-        <label class="m-0-4" for="register-nickname">昵称（选填）</label>
-        <v-text-field
-            density="compact"
-            id="register-nickname"
-            color="primary"
-            v-model="inputContent.nickname"
-            variant="outlined"
-            placeholder="最长 20 个字符"
-            class="m-4"
-        ></v-text-field>
+        <label class="m-0-4" for="register-password">密码</label>
+        <v-text-field density="compact" id="register-password" color="primary" v-model="inputContent.password"
+          variant="outlined" type="password" placeholder="6-32 位，仅数字、字母、@、下划线"
+          autocomplete="new-password" hide-details="auto" class="m-4"></v-text-field>
+
+        <label class="m-0-4" for="register-confirm-password">确认密码</label>
+        <v-text-field density="compact" id="register-confirm-password" color="primary"
+          v-model="inputContent.confirmPassword" variant="outlined" type="password" placeholder="再次输入密码"
+          autocomplete="new-password" hide-details="auto" class="m-4"></v-text-field>
 
         <div class="flex justify-center m-4">
-          <v-btn
-              @click="toRegister"
-              text="注册"
-              color="primary"
-              variant="flat"
-              size="large"
-              class="login-btn"
-              :loading="registerLoading"
-          ></v-btn>
+          <v-btn @click="toRegister" text="创建账号" color="primary" variant="flat" size="large"
+            class="login-btn" :loading="registerLoading"></v-btn>
         </div>
-
-        <v-card title="注册前了解一下" color="primary" variant="tonal" class="m-12-4 account-note">
-          <v-card-text>
-            <p>
-              这是酸橙云账号，不是鹰角网络通行证或明日方舟游戏账号。
-            </p>
-            <p>
-              注册需填写用户名、邮箱与邮箱验证码；邮箱可用于找回密码和邮箱登录。
-            </p>
-            <p>
-              为了账号安全，请不要使用与其他重要账号相同的密码。
-            </p>
-          </v-card-text>
-        </v-card>
+        <div class="auth-links">已有账号？<v-btn text="登录" variant="text" color="primary" @click="toLogin"></v-btn></div>
+        <p class="account-note">邮箱用于接收验证码和找回密码。</p>
       </v-card-text>
     </v-card>
   </div>
 </template>
 
 <style scoped>
-.auth-page {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
-  gap: clamp(48px, 9vw, 150px);
-  align-items: center;
-  max-width: 1180px;
-  min-height: calc(100vh - 79px);
-  margin: 0 auto;
-  padding: 64px 42px;
-}
-
-.auth-intro {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 560px;
-  padding: 12px 0 0;
-}
-
-.auth-intro-top {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--site-muted);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.16em;
-}
-
-.auth-intro-top img {
-  display: block;
-  width: 40px;
-  height: 40px;
-  padding: 5px;
-  border: 1px solid var(--site-ink);
-  border-radius: 50%;
-  background: var(--site-accent);
-  filter: brightness(0) invert(1);
-}
-
-.auth-intro-copy {
-  margin: auto 0;
-  padding: 80px 0;
-}
-
-.auth-kicker {
-  margin: 0;
-  color: var(--site-accent);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.16em;
-}
-
-.auth-intro h1 {
-  margin: 20px 0 0;
-  color: var(--site-ink);
-  font-size: clamp(52px, 7vw, 92px);
-  font-weight: 650;
-  letter-spacing: -0.065em;
-  line-height: 0.92;
-}
-
-.auth-intro h1 em {
-  color: var(--site-accent);
-  font-style: normal;
-}
-
-.auth-intro-copy > p:last-child {
-  max-width: 390px;
-  margin: 28px 0 0;
-  color: var(--site-muted);
-  font-size: 15px;
-  line-height: 1.8;
-}
-
-.auth-intro-foot {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 18px;
-  border-top: 1px solid var(--site-line);
-  color: var(--site-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.login-card {
-  border: 1px solid var(--site-ink) !important;
-  border-radius: 0 !important;
-  background: var(--site-surface) !important;
-  box-shadow: 14px 14px 0 var(--site-accent) !important;
-  overflow: hidden;
-}
-
-.login-header {
-  padding: 34px 34px 26px;
-  text-align: left;
-}
-
-.login-title {
-  margin-bottom: 8px;
-  color: var(--site-ink);
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-}
-
-.login-eyebrow {
-  margin-bottom: 10px;
-  color: var(--site-accent);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.15em;
-}
-
-.login-sub {
-  max-width: 330px;
-  color: var(--site-muted);
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.login-card :deep(.v-card-text) {
-  padding: 28px 34px 34px;
-}
-
-.login-card :deep(.v-field) {
-  border-radius: 0;
-  background: transparent;
-}
-
-.login-card :deep(.v-label),
-.login-card .m-0-4 {
-  color: var(--site-muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.login-btn {
-  width: 100%;
-  border-radius: 0;
-}
-
-.account-note {
-  border: 1px solid var(--site-line) !important;
-  border-radius: 0 !important;
-  background: var(--site-accent-soft) !important;
-}
-
-.account-note :deep(.v-card-title) {
-  padding: 16px 18px 0;
-  color: var(--site-ink);
-  font-size: 13px;
-  font-weight: 750;
-}
-
-.account-note :deep(.v-card-text) {
-  padding: 10px 18px 16px;
-  color: var(--site-ink);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.account-note p + p {
-  margin-top: 8px;
-}
-
-@media (max-width: 800px) {
-  .auth-page {
-    grid-template-columns: 1fr;
-    gap: 28px;
-    min-height: 0;
-    padding: 42px 24px 56px;
-  }
-
-  .auth-intro {
-    order: 1;
-    min-height: 0;
-  }
-
-  .auth-intro-copy {
-    padding: 58px 0 42px;
-  }
-
-  .auth-intro h1 {
-    font-size: 58px;
-  }
-}
-
-@media (max-width: 480px) {
-  .auth-page {
-    padding-right: 16px;
-    padding-left: 16px;
-  }
-
-  .auth-intro h1 {
-    font-size: 48px;
-  }
-
-  .login-header,
-  .login-card :deep(.v-card-text) {
-    padding-right: 22px;
-    padding-left: 22px;
-  }
-
-  .login-card {
-    box-shadow: 8px 8px 0 var(--site-accent) !important;
-  }
-}
+.auth-page { display:flex; justify-content:center; align-items:center; max-width:620px; min-height:calc(100vh - 79px); margin:0 auto; padding:40px 42px 52px; }
+.login-card { border:1px solid var(--site-ink) !important; border-radius:0 !important; background:var(--site-surface) !important; box-shadow:14px 14px 0 var(--site-accent) !important; overflow:hidden; }
+.login-header { padding:24px 34px 18px; text-align:left; }
+.auth-brand { display:flex; align-items:center; gap:8px; margin-bottom:14px; color:var(--site-muted); font-size:13px; font-weight:700; }
+.auth-brand img { display:block; }
+.login-title { margin:0 0 8px; color:var(--site-ink); font-size:28px; font-weight:700; }
+.login-sub { max-width:330px; color:var(--site-muted); font-size:13px; line-height:1.65; }
+.auth-divider { border-top:1px solid var(--site-line); }
+.auth-links { display:flex; justify-content:center; align-items:center; gap:2px; color:var(--site-muted); font-size:13px; }
+.auth-links .v-btn { min-width:0; padding:0 4px; border-radius:0; }
+.login-card :deep(.v-card-text) { padding:18px 34px 28px; }
+.login-card :deep(.v-field) { border-radius:0; background:transparent; }
+.login-card :deep(.v-label), .login-card .m-0-4 { color:var(--site-muted); font-size:12px; font-weight:650; }
+.login-btn { width:100%; border-radius:0; }
+.code-row { display:flex; align-items:center; gap:8px; margin:0 0 16px; }
+.code-input { flex:1; min-width:0; }
+.code-row :deep(.v-btn) { flex:none; padding:0 4px; }
+.account-note { margin:16px 4px 0; color:var(--site-muted); font-size:12px; line-height:1.7; }
+@media (max-width:800px) { .auth-page { min-height:0; padding:42px 24px 56px; } .login-header { padding:22px 22px 16px; } .login-card :deep(.v-card-text) { padding:8px 22px 24px; } }
+@media (max-width:480px) { .auth-page { padding-right:16px; padding-left:16px; } .login-title { font-size:24px; } .login-card { box-shadow:8px 8px 0 var(--site-accent) !important; } .code-row { display:block; } .code-row :deep(.v-btn) { margin:4px 0 12px; padding:0; } }
 </style>

@@ -160,7 +160,7 @@ function closeMobileNavigation(): void {
     <ClassicShell v-if="classicMode" />
     <RouterView v-else-if="route.meta.console" />
     <div v-else class="site-shell" :class="{ 'site-shell-landing': isLanding }">
-      <header v-if="!isLanding" class="site-header" @keydown.esc="closeMobileNavigation">
+      <header v-if="!isLanding && !route.meta.authFlow" class="site-header" @keydown.esc="closeMobileNavigation">
         <div class="header-inner">
           <nav class="header-primary" aria-label="主导航">
             <button

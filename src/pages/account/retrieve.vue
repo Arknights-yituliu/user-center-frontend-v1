@@ -83,6 +83,7 @@ function nextStep() {
 }
 
 async function toResetPassword() {
+    if (resetLoading.value) return
     const form = inputContent.value
     if (!checkField(form.account, "账号")) {
         return
@@ -119,275 +120,95 @@ function backToLogin() {
     <v-card class="tool-panel m-a" width="95%" rounded="4" elevation="0" border>
       <!-- 标题区 -->
       <div class="tool-header">
-        <p class="eyebrow">ACCOUNT RECOVERY</p>
-        <div class="tool-title">找回密码</div>
-        <div class="tool-sub">通过绑定邮箱验证码重置密码。重置后会退出该账号的其他登录会话。</div>
+        <div class="auth-brand"><img src="/logo.svg" alt="" width="28" height="28" /><span>酸橙云</span></div>
+        <h1 class="tool-title">找回密码</h1>
+        <div class="tool-sub">重置后，该账号会在所有设备上退出登录。</div>
       </div>
 
       <v-card-text>
-        <v-stepper alt-labels v-model="currentStepper" hide-actions>
-          <v-stepper-header>
-            <v-stepper-item title="账号验证" value="sendCode">
-              <template v-slot:icon>1</template>
-            </v-stepper-item>
+        <div v-if="currentStepper === 'sendCode'" class="recovery-step">
+          <div class="step-caption">输入账号，我们会向绑定邮箱发送验证码。</div>
+          <label class="m-0-4" for="retrieve-account">账号（邮箱或用户名）</label>
+          <v-text-field v-model="inputContent.account" id="retrieve-account" color="primary" density="compact"
+            variant="outlined" placeholder="请输入注册时的邮箱或用户名" autocomplete="username" class="m-4"></v-text-field>
 
-            <v-divider></v-divider>
+          <label class="m-0-4" for="retrieve-code">邮箱验证码</label>
+          <div class="code-row">
+            <v-otp-input v-model="inputContent.code" id="retrieve-code" aria-label="邮箱验证码" length="6"
+              type="number" density="compact" variant="outlined" autocomplete="one-time-code" class="code-input"></v-otp-input>
+            <v-btn color="primary" variant="text" :loading="sendCodeLoading" :disabled="codeCountdown > 0"
+              @click="toSendCode">{{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '获取验证码' }}</v-btn>
+          </div>
 
-            <v-stepper-item title="设置新密码" value="resetPassword">
-              <template v-slot:icon>2</template>
-            </v-stepper-item>
+          <div class="flex justify-center m-4">
+            <v-btn color="primary" variant="flat" text="下一步" size="large" class="step-btn"
+              :disabled="sendCodeLoading" @click="nextStep"></v-btn>
+          </div>
+        </div>
 
-            <v-divider></v-divider>
+        <div v-else-if="currentStepper === 'resetPassword'" class="recovery-step">
+          <v-btn class="back-step" variant="text" prepend-icon="mdi-arrow-left" :disabled="resetLoading"
+            @click="currentStepper = 'sendCode'">返回上一步</v-btn>
+          <div class="step-caption">设置一个新的登录密码。</div>
+          <label class="m-0-4" for="retrieve-password">新密码</label>
+          <v-text-field density="compact" color="primary" v-model="inputContent.password" id="retrieve-password"
+            variant="outlined" type="password" placeholder="6-32 位，仅数字、字母、@、下划线"
+            autocomplete="new-password" hide-details="auto" class="m-4"></v-text-field>
 
-            <v-stepper-item title="完成" value="resetSuccessful">
-              <template v-slot:icon>3</template>
-            </v-stepper-item>
-          </v-stepper-header>
+          <label class="m-0-4" for="retrieve-confirm-password">确认新密码</label>
+          <v-text-field density="compact" color="primary" v-model="inputContent.confirmPassword"
+            id="retrieve-confirm-password" variant="outlined" type="password" placeholder="再次输入密码"
+            autocomplete="new-password" hide-details="auto" class="m-4"></v-text-field>
 
-          <v-stepper-window>
-            <!-- 第一步：账号验证 -->
-            <v-stepper-window-item value="sendCode">
-              <label class="m-0-4" for="retrieve-account">账号（邮箱或用户名）</label>
-              <v-text-field
-                  v-model="inputContent.account"
-                  id="retrieve-account"
-                  color="primary"
-                  density="compact"
-                  variant="outlined"
-                  placeholder="请输入注册时的邮箱或用户名"
-                  autocomplete="username"
-                  class="m-4"
-              ></v-text-field>
+          <div class="flex justify-center m-4">
+            <v-btn color="primary" variant="flat" text="确认重置" size="large" class="step-btn"
+              :loading="resetLoading" @click="toResetPassword"></v-btn>
+          </div>
+        </div>
 
-              <label class="m-0-4" for="retrieve-code">邮箱验证码</label>
-              <!-- 6 位验证码分格输入（不设 color，避免 OTP 格子背景被染成主色） -->
-              <v-otp-input
-                  v-model="inputContent.code"
-                  id="retrieve-code"
-                  aria-label="邮箱验证码"
-                  length="6"
-                  type="number"
-                  density="compact"
-                  variant="outlined"
-                  autocomplete="one-time-code"
-                  class="m-4"
-              ></v-otp-input>
+        <div v-else class="success-state">
+          <v-icon icon="mdi-check-circle-outline" size="40" color="primary"></v-icon>
+          <h2>密码已重置</h2>
+          <p>所有旧会话已退出，请使用新密码重新登录。</p>
+          <div class="flex justify-center m-4">
+            <v-btn color="primary" variant="flat" text="返回登录" size="large" class="step-btn" @click="backToLogin"></v-btn>
+          </div>
+        </div>
 
-              <!-- 获取验证码按钮放在验证码输入框下方，上间距收紧 -->
-              <div class="flex justify-center mt-1 mb-4">
-                <v-btn
-                    color="primary"
-                    variant="text"
-                    :loading="sendCodeLoading"
-                    :disabled="codeCountdown > 0"
-                    @click="toSendCode"
-                >{{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '获取验证码' }}</v-btn>
-              </div>
-
-              <div class="flex justify-center m-4">
-                <v-btn
-                    color="primary"
-                    variant="flat"
-                    text="下一步"
-                    size="large"
-                    class="step-btn"
-                    :disabled="sendCodeLoading"
-                    @click="nextStep"
-                ></v-btn>
-              </div>
-            </v-stepper-window-item>
-
-            <!-- 第二步：设置新密码 -->
-            <v-stepper-window-item value="resetPassword">
-              <v-btn variant="text" prepend-icon="mdi-arrow-left" :disabled="resetLoading"
-                  @click="currentStepper = 'sendCode'">返回账号验证</v-btn>
-              <label class="m-0-4" for="retrieve-password">新密码</label>
-              <v-text-field
-                  density="compact"
-                  color="primary"
-                  v-model="inputContent.password"
-                  id="retrieve-password"
-                  variant="outlined"
-                  type="password"
-                  placeholder="6-32 位，仅数字、字母、@、下划线"
-                  autocomplete="new-password"
-                  hide-details="auto"
-                  class="m-4"
-              ></v-text-field>
-
-              <label class="m-0-4" for="retrieve-confirm-password">确认新密码</label>
-              <v-text-field
-                  density="compact"
-                  color="primary"
-                  v-model="inputContent.confirmPassword"
-                  id="retrieve-confirm-password"
-                  variant="outlined"
-                  type="password"
-                  placeholder="再次输入新密码"
-                  autocomplete="new-password"
-                  hide-details="auto"
-                  class="m-4"
-              ></v-text-field>
-
-              <div class="flex justify-center m-4">
-                <v-btn
-                    color="primary"
-                    variant="flat"
-                    text="确认重置"
-                    size="large"
-                    class="step-btn"
-                    :loading="resetLoading"
-                    @click="toResetPassword"
-                ></v-btn>
-              </div>
-            </v-stepper-window-item>
-
-            <!-- 第三步：完成 -->
-            <v-stepper-window-item value="resetSuccessful">
-              <v-alert
-                  class="m-4"
-                  text="密码已重置，账号全部会话已下线，请使用新密码重新登录"
-                  title="修改成功"
-                  type="success"
-                  variant="tonal"
-              ></v-alert>
-              <div class="flex justify-center m-4">
-                <v-btn
-                    color="primary"
-                    variant="flat"
-                    text="返回登录"
-                    size="large"
-                    class="step-btn"
-                    @click="backToLogin"
-                ></v-btn>
-              </div>
-            </v-stepper-window-item>
-          </v-stepper-window>
-        </v-stepper>
-
-        <v-card title="你需要知道" color="primary" variant="tonal" class="m-12-4 tool-note">
-          <v-card-text>
-            <p>
-              验证码将发送到账号绑定的邮箱，5 分钟内有效、一次性使用。
-            </p>
-            <p>
-              *请使用用户名或已绑定的邮箱找回密码。
-            </p>
-          </v-card-text>
-        </v-card>
+        <p v-if="currentStepper === 'sendCode'" class="tool-note">验证码发送至绑定邮箱，5 分钟内有效。</p>
+        <v-btn v-if="currentStepper !== 'resetSuccessful'" variant="text" color="primary"
+          :disabled="resetLoading" @click="backToLogin">返回登录</v-btn>
       </v-card-text>
     </v-card>
   </div>
 </template>
 
 <style scoped>
-.tool-page {
-  display: flex;
-  justify-content: center;
-  padding: 70px 24px 90px;
-}
-
-.tool-panel {
-  max-width: 720px;
-  border: 1px solid var(--site-ink) !important;
-  border-radius: 0 !important;
-  background: var(--site-surface) !important;
-  box-shadow: 14px 14px 0 var(--site-accent) !important;
-  overflow: hidden;
-}
-
-.tool-header {
-  padding: 34px 38px 28px;
-  border-bottom: 1px solid var(--site-line);
-}
-
-.tool-title {
-  margin-top: 12px;
-  color: var(--site-ink);
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -0.05em;
-}
-
-.tool-sub {
-  max-width: 480px;
-  margin-top: 9px;
-  color: var(--site-muted);
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-.tool-panel :deep(.v-card-text) {
-  padding: 30px 38px 38px;
-}
-
-.tool-panel :deep(.v-field) {
-  border-radius: 0;
-  background: transparent;
-}
-
-.tool-panel .v-input,
-.tool-panel .m-0-4 {
-  max-width: 520px;
-  margin-right: auto;
-  margin-left: auto;
-}
-
-.tool-panel .m-0-4 {
-  color: var(--site-muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.tool-panel .step-btn {
-  width: 220px;
-  border-radius: 0;
-}
-
-.tool-note {
-  border: 1px solid var(--site-line) !important;
-  border-radius: 0 !important;
-  background: var(--site-accent-soft) !important;
-}
-
-.tool-note :deep(.v-card-title) {
-  padding: 16px 18px 0;
-  color: var(--site-ink);
-  font-size: 13px;
-  font-weight: 750;
-}
-
-.tool-note :deep(.v-card-text) {
-  padding: 10px 18px 16px;
-  color: var(--site-ink);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.tool-panel :deep(.v-stepper-header) {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.tool-panel :deep(.v-stepper-header .v-divider) { display: none; }
-.tool-panel :deep(.v-stepper-header .v-stepper-item) {
-  min-width: 0;
-  width: 100%;
-  padding: 14px 0;
-  font-size: 12px;
-}
-@media (max-width: 520px) {
-  .tool-page {
-    padding: 44px 16px 60px;
-  }
-
-  .tool-header,
-  .tool-panel :deep(.v-card-text) {
-    padding-right: 22px;
-    padding-left: 22px;
-  }
-
-  .tool-panel {
-    box-shadow: 8px 8px 0 var(--site-accent) !important;
-  }
-}
+.tool-page { display:flex; justify-content:center; align-items:center; min-height:calc(100vh - 79px); padding:40px 24px 52px; }
+.tool-panel { width:100%; max-width:520px; border:1px solid var(--site-ink) !important; border-radius:0 !important; background:var(--site-surface) !important; box-shadow:14px 14px 0 var(--site-accent) !important; overflow:hidden; }
+.tool-header { padding:24px 34px 18px; border-bottom:1px solid var(--site-line); }
+.auth-brand { display:flex; align-items:center; gap:8px; margin-bottom:14px; color:var(--site-muted); font-size:13px; font-weight:700; }
+.auth-brand img { display:block; }
+.tool-title { margin:0 0 8px; color:var(--site-ink); font-size:28px; font-weight:700; }
+.tool-sub { color:var(--site-muted); font-size:13px; line-height:1.6; }
+.tool-panel :deep(.v-card-text) { padding:18px 34px 28px; }
+.tool-panel :deep(.v-field) { border-radius:0; background:transparent; }
+.tool-panel .v-input, .tool-panel .m-0-4 { max-width:100%; margin-right:auto; margin-left:auto; }
+.tool-panel .m-0-4 { color:var(--site-muted); font-size:12px; font-weight:650; }
+.tool-panel .step-btn { width:100%; border-radius:0; }
+.code-row { display:flex; align-items:center; gap:8px; margin:0 0 16px; }
+.code-input { flex:1; min-width:0; }
+.code-row :deep(.v-btn) { flex:none; padding:0 4px; }
+.step-caption { margin:0 0 16px; color:var(--site-muted); font-size:13px; line-height:1.6; }
+.tool-note { margin:10px 0; color:var(--site-muted); font-size:12px; line-height:1.6; }
+.tool-panel :deep(.v-stepper-header) { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0 -34px 18px; border-bottom:1px solid var(--site-line); box-shadow:none; }
+.tool-panel :deep(.v-stepper-header .v-divider) { display:none; }
+.tool-panel :deep(.v-stepper-header .v-stepper-item) { min-width:0; width:100%; padding:12px 0; color:var(--site-muted); font-size:12px; }
+.tool-panel :deep(.v-stepper-item--selected) { color:var(--site-ink); }
+.tool-panel :deep(.v-stepper-item__avatar) { background:transparent; color:currentColor; font-size:12px; }
+.success-state { padding:18px 0 10px; text-align:center; }
+.success-state h2 { margin:12px 0 6px; color:var(--site-ink); font-size:22px; }
+.success-state p { margin:0; color:var(--site-muted); font-size:13px; line-height:1.6; }
+.back-step { margin-bottom:10px; padding-left:0; }
+@media (max-width:520px) { .tool-page { min-height:0; padding:28px 16px 44px; } .tool-header { padding:22px 22px 16px; } .tool-panel :deep(.v-card-text) { padding:8px 22px 24px; } .tool-panel :deep(.v-stepper-header) { margin-right:-22px; margin-left:-22px; } .tool-panel { box-shadow:8px 8px 0 var(--site-accent) !important; } .code-row { display:block; } .code-row :deep(.v-btn) { margin:4px 0 12px; padding:0; } }
 </style>

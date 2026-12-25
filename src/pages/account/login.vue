@@ -101,13 +101,18 @@ function handleLoginSuccess(data) {
  * - 邮箱登录：accountType=email，用验证码免密登录
  */
 async function toLogin() {
-    const form = inputContent.value
+    if (loginLoading.value) return
+    const form = {...inputContent.value}
+    form.account = form.account.trim()
+    form.email = form.email.trim()
     if (form.accountType === 'password') {
         if (!checkField(form.account, "账号") || !checkField(form.password, "密码")) {
             return
         }
     } else {
-        if (!checkField(form.email, "邮箱") || !checkField(form.verificationCode, "验证码")) {
+        if (!checkField(form.email, "邮箱")) return
+        if (!/^\d{6}$/.test(form.verificationCode)) {
+            createMessage({text: '请输入 6 位邮箱验证码', type: 'warning'})
             return
         }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
@@ -121,8 +126,6 @@ async function toLogin() {
         const resp = await login(loginParams(form))
         handleLoginSuccess(resp.data)
     } catch {
-        // 错误提示已在 tclRequest 内部统一弹出
-    } finally {
         loginLoading.value = false
     }
 }
@@ -133,7 +136,8 @@ async function toLogin() {
     <v-card class="login-card m-a" max-width="440" width="100%">
       <!-- 标题区 -->
       <div class="login-header">
-        <div class="login-title">登录酸橙云账号</div>
+        <div class="auth-brand"><img src="/logo.svg" alt="" width="28" height="28" /><span>酸橙云</span></div>
+        <h1 class="login-title">登录酸橙云账号</h1>
       </div>
 
       <v-tabs v-model="inputContent.accountType" bg-color="primary" grow>
@@ -190,22 +194,19 @@ async function toLogin() {
             ></v-text-field>
 
             <label class="m-0-4" for="login-code">验证码</label>
-            <!-- 6 位验证码分格输入，输完自动触发登录（不设 color，避免 OTP 格子背景被染成主色） -->
-            <v-otp-input
-                v-model="inputContent.verificationCode"
-                id="login-code"
-                aria-label="验证码"
-                length="6"
-                type="number"
-                density="compact"
-                variant="outlined"
-                autocomplete="one-time-code"
-                class="m-4"
-                @finish="toLogin"
-            ></v-otp-input>
-
-            <!-- 获取验证码按钮放在验证码输入框下方，上间距收紧 -->
-            <div class="flex justify-center mt-1 mb-4">
+            <!-- 6 位验证码分格输入 -->
+            <div class="code-row">
+              <v-otp-input
+                  v-model="inputContent.verificationCode"
+                  id="login-code"
+                  aria-label="验证码"
+                  length="6"
+                  type="number"
+                  density="compact"
+                  variant="outlined"
+                  autocomplete="one-time-code"
+                  class="code-input"
+              ></v-otp-input>
               <v-btn
                   color="primary"
                   variant="text"
@@ -229,21 +230,14 @@ async function toLogin() {
           ></v-btn>
         </div>
 
-        <div class="flex justify-center">
+        <div class="auth-links">
           <v-btn text="忘记密码？" variant="text" color="primary" @click="toRetrieve()"></v-btn>
-          <v-btn text="没有账号，去注册" color="primary" variant="text" @click="toRegister()"></v-btn>
+        </div>
+        <div class="auth-register-link">
+          <v-btn text="没有账号？注册" variant="text" color="primary" @click="toRegister()"></v-btn>
         </div>
 
-        <v-card title="第一次来？" color="primary" variant="tonal" class="m-12-4 account-note">
-          <v-card-text>
-            <p>
-              这是酸橙云账号，不是鹰角网络通行证或明日方舟游戏账号。还没有账号的话，可以直接注册一个。
-            </p>
-            <p>
-              如果你已经绑定邮箱，也可以直接使用邮箱作为账号登录。
-            </p>
-          </v-card-text>
-        </v-card>
+        <p class="account-note">请不要使用鹰角网络通行证或游戏账号的密码。</p>
       </v-card-text>
     </v-card>
   </div>
@@ -257,7 +251,7 @@ async function toLogin() {
   max-width: 620px;
   min-height: calc(100vh - 79px);
   margin: 0 auto;
-  padding: 64px 42px;
+  padding: 40px 42px 52px;
 }
 
 .login-card {
@@ -269,36 +263,43 @@ async function toLogin() {
 }
 
 .login-header {
-  padding: 34px 34px 26px;
+  padding: 24px 34px 18px;
   text-align: left;
 }
 
+.auth-brand { display:flex; align-items:center; gap:8px; margin-bottom:14px; color:var(--site-muted); font-size:13px; font-weight:700; }
+.auth-brand img { display:block; }
 .login-title {
   margin-bottom: 8px;
   color: var(--site-ink);
   font-size: 28px;
   font-weight: 700;
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
 }
 
 .login-card :deep(.v-tabs) {
   border-top: 1px solid var(--site-line);
   border-bottom: 1px solid var(--site-line);
+  background: transparent !important;
 }
 
 .login-card :deep(.v-tab) {
-  min-height: 48px;
-  color: rgb(255 255 255 / 0.72);
+  min-height: 44px;
+  color: var(--site-muted);
   font-size: 12px;
   font-weight: 700;
 }
 
 .login-card :deep(.v-tab--selected) {
-  color: #fff;
+  color: var(--site-ink);
+}
+
+.login-card :deep(.v-tab__slider) {
+  background: var(--site-accent);
 }
 
 .login-card :deep(.v-card-text) {
-  padding: 28px 34px 34px;
+  padding: 22px 34px 28px;
 }
 
 .login-card :deep(.v-field) {
@@ -323,27 +324,10 @@ async function toLogin() {
 }
 
 .account-note {
-  border: 1px solid var(--site-line) !important;
-  border-radius: 0 !important;
-  background: var(--site-accent-soft) !important;
-}
-
-.account-note :deep(.v-card-title) {
-  padding: 16px 18px 0;
-  color: var(--site-ink);
-  font-size: 13px;
-  font-weight: 750;
-}
-
-.account-note :deep(.v-card-text) {
-  padding: 10px 18px 16px;
-  color: var(--site-ink);
+  margin: 16px 4px 0;
+  color: var(--site-muted);
   font-size: 12px;
   line-height: 1.7;
-}
-
-.account-note p + p {
-  margin-top: 8px;
 }
 
 @media (max-width: 800px) {
@@ -369,4 +353,12 @@ async function toLogin() {
     box-shadow: 8px 8px 0 var(--site-accent) !important;
   }
 }
+.auth-links { display:flex; justify-content:center; gap:4px; flex-wrap:wrap; }
+.auth-links .v-btn,
+.auth-register-link .v-btn { min-width:0; padding:0 6px; border-radius:0; }
+.auth-register-link { display:flex; justify-content:center; margin-top:2px; }
+.code-row { display:flex; align-items:center; gap:8px; margin:0 0 16px; }
+.code-input { flex:1; min-width:0; }
+.code-row :deep(.v-btn) { flex:none; padding:0 4px; }
+@media (max-width:480px) { .code-row { display:block; } .code-row :deep(.v-btn) { margin:4px 0 12px; padding:0; } }
 </style>

@@ -62,7 +62,7 @@ async function handleLogout(): Promise<void> {
 
 <template>
   <div class="classic-layout">
-    <header class="classic-header">
+    <header v-if="!route.meta.authFlow" class="classic-header">
       <div class="classic-header-left">
         <v-btn
           v-if="!hideSidebar"
